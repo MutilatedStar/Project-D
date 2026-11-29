@@ -315,6 +315,25 @@ namespace Cainos.PixelArtTopDown_Basic
         private int fallForcedLevel = -1;   // tile mode, >= 0: FallTo(level) lands on exactly this level whatever is below
         private const float ResyncSeconds = 0.3f;
 
+        // Drawing order. sortAboveAll: the player keeps its own (top) sorting layer on every level. During a fall it takes the layers of the levels it passes.
+        private bool sortAboveAll;
+        private bool fallFollowsLevels;
+        private int topSorting;
+
+        [Header("Debug")]
+        [Tooltip("Writes a Console line every time the level, or what is under the player, changes. Switch it off when everything works.")]
+        [SerializeField] private bool logLevels = true;
+        private int loggedCentre = -9, loggedBody = -9, loggedLevel = -9;
+        private float higherGroundFor;
+        private const float HigherGroundDelay = 0.1f;   // seconds the whole body must be over higher ground before the level is corrected
+
+        // The visible drop of a fall (tile mode).
+        private float fallDrawHeight = 0.5f;
+        private float fallElapsed;
+        private Collider2D lastBlocker;
+        private bool blockedLogged;
+        private const float FallLiftInSeconds = 0.07f;   // the sprite rises to its fall height this fast, so it does not pop
+
         // Tile mode: which levels' edges the body touches. Re-applied when the level or the air/ground state changes (and now and then).
         private int colliderLevelApplied = -2;
         private bool colliderAirApplied;
@@ -1152,18 +1171,44 @@ namespace Cainos.PixelArtTopDown_Basic
                 currentPhysics = newPhysics;
             }
 
-            int newSorting = sortingByLevel[newLevel];
-            if (newSorting != currentSorting)
+            SetSortingLayer(DesiredSorting(newLevel));
+
+            if (logLevels && tileMode)
             {
-                Renderer[] all = GetComponentsInChildren<Renderer>(true);   // not cached: other scripts add renderers (the glow) at runtime
-                for (int i = 0; i < all.Length; i++)
-                {
-                    if (all[i].sortingLayerID == currentSorting) all[i].sortingLayerID = newSorting;
-                }
-                currentSorting = newSorting;
+                Debug.Log("TopDownJump '" + name + "': now on level " + newLevel + " (" + world.LevelAt(newLevel).name + "), physics layer " +
+                          LayerMask.LayerToName(currentPhysics) + ", sorting layer " + SortingLayer.IDToName(currentSorting) + ".", this);
             }
 
             if (LevelChanged != null) LevelChanged(newLevel);
+        }
+
+        // The sorting layer the player is drawn on while it is on this level.
+        //   Player Above All Levels: its own top layer, except during a fall, when it takes the layer of the level it is passing.
+        private int DesiredSorting(int level)
+        {
+            if (world != null && sortAboveAll && !(falling && fallFollowsLevels)) return topSorting;
+            return sortingByLevel[level];
+        }
+
+        // Moves the player's renderers (only those on the player's own sorting layer; a health bar on a UI layer is left alone).
+        private void SetSortingLayer(int newSorting)
+        {
+            if (newSorting == currentSorting) return;
+
+            Renderer[] all = GetComponentsInChildren<Renderer>(true);   // not cached: other scripts add renderers (the glow) at runtime
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].sortingLayerID == currentSorting) all[i].sortingLayerID = newSorting;
+            }
+
+            // A Sorting Group (on the player or a child) draws everything under it on ITS layer, whatever its renderers say.
+            SortingGroup[] groups = GetComponentsInChildren<SortingGroup>(true);
+            for (int i = 0; i < groups.Length; i++)
+            {
+                if (groups[i] == proxyGroup) continue;   // the jump copy is sorted by MirrorBody
+                if (groups[i].sortingLayerID == currentSorting) groups[i].sortingLayerID = newSorting;
+            }
+            currentSorting = newSorting;
         }
 
         private static void FollowLayer(Transform t, int from, int to)
@@ -1290,6 +1335,7 @@ namespace Cainos.PixelArtTopDown_Basic
             blockedFor = 0f;
             visualBase = appliedLevel * heightPerLevel;
             cooldownLeft = cooldown;
+            SetSortingLayer(DesiredSorting(appliedLevel));   // landed: back above everything (when the world says so)
 
             airborneOrder.Remove(this);
             SetHittable(true);   // before the damage: a player who is still "in the air" would take none
@@ -1318,7 +1364,14 @@ namespace Cainos.PixelArtTopDown_Basic
                     Collider2D c = fallOverlaps[i];
                     if (c == null || c == except || c.transform.IsChildOf(transform)) continue;
                     if (IndexInSupports(c, supports.Count) >= 0) continue;   // what we stand on is passable
-                    if (tileMode && world.LevelOfTilemap(c) > level) continue;   // the cliff of a higher level is a wall for the level below it, not for us
+                    if (tileMode)
+                    {
+                        // The edge of a level (a cliff, or the outline of the hole a higher level leaves in the one below) is no obstacle to landing:
+                        // in the air nothing touches it, and on the ground the world's rule decides.
+                        int edgeLevel = world.LevelOfTilemap(c);
+                        if (edgeLevel >= 0 && (edgeLevel > level || !world.ShouldCollide(level, edgeLevel, false))) continue;
+                    }
+                    lastBlocker = c;
                     return true;
                 }
             }
@@ -1359,6 +1412,9 @@ namespace Cainos.PixelArtTopDown_Basic
             blockedLandingSeconds = Mathf.Max(0.1f, cfg.blockedLandingSeconds);
             fallWhenUnsupported = cfg.fallWhenUnsupported;
             unsupportedDelay = Mathf.Max(0f, cfg.unsupportedDelay);
+            fallDrawHeight = Mathf.Max(0f, cfg.fallDrawHeight);
+            sortAboveAll = world.PlayerAboveAllLevels;
+            fallFollowsLevels = world.FallFollowsLevels;
 
             tileMode = world.HasTilemaps;
             if (!tileMode)
@@ -1394,12 +1450,26 @@ namespace Cainos.PixelArtTopDown_Basic
                 sortingByLevel[0] = startSorting;
             }
 
+            topSorting = startSorting;
             airSortingByLevel = new int[count];
-            for (int i = 0; i < count; i++) airSortingByLevel[i] = ResolveAirSorting(sortingByLevel[i]);
+            for (int i = 0; i < count; i++) airSortingByLevel[i] = ResolveAirSorting(sortAboveAll ? topSorting : sortingByLevel[i]);
 
             currentPhysics = startPhysics;
             currentSorting = startSorting;
             appliedLevel = level;
+
+            if (logLevels)
+            {
+                string layers = "";
+                for (int i = 0; i < count; i++)
+                {
+                    layers += "\n   level " + i + " (" + world.LevelAt(i).name + "): physics layer \"" + LayerMask.LayerToName(physicsByLevel[i]) +
+                              "\", sorting layer \"" + SortingLayer.IDToName(sortingByLevel[i]) + "\"";
+                }
+                Debug.Log("TopDownJump '" + name + "': starts on level " + level + ", physics layer \"" + LayerMask.LayerToName(startPhysics) +
+                          "\", sorting layer \"" + SortingLayer.IDToName(startSorting) + "\". Player above all levels: " + sortAboveAll +
+                          ". Own level edges block: " + world.OwnLevelEdgesBlock + ". The levels' layers:" + layers, this);
+            }
         }
 
         // The player's solid body, as a box.
@@ -1453,10 +1523,47 @@ namespace Cainos.PixelArtTopDown_Basic
                 return;
             }
 
+            // The whole body is over HIGHER ground than the level it thinks it is on (it was put there by a door, a spawn or a teleport, or it started
+            // on the wrong level). Walking up needs a jump, so this cannot happen by walking: the level is simply wrong, and a wrong level makes the
+            // edges block the wrong side. Correct it.
+            int lowest = world.LowestHeightUnder(BodyBounds);
+            if (lowest > appliedLevel)
+            {
+                higherGroundFor += dt;
+                if (higherGroundFor >= HigherGroundDelay)
+                {
+                    higherGroundFor = 0f;
+                    if (logLevels)
+                    {
+                        Debug.Log("TopDownJump '" + name + "': the whole body is over level " + lowest + " tiles but the level was " + appliedLevel +
+                                  ". Level corrected to " + lowest + ".", this);
+                    }
+                    ApplyLevel(lowest);
+                    visualBase = lowest * heightPerLevel;
+                }
+                unsupportedFor = 0f;
+                return;
+            }
+            higherGroundFor = 0f;
+
             if (appliedLevel <= 0 || !fallWhenUnsupported)
             {
                 unsupportedFor = 0f;
                 return;
+            }
+
+            if (logLevels)
+            {
+                int centreNow = world.HeightAt(FeetPoint);
+                int bodyNow = world.HeightUnder(BodyBounds);
+                if (centreNow != loggedCentre || bodyNow != loggedBody || appliedLevel != loggedLevel)
+                {
+                    loggedCentre = centreNow;
+                    loggedBody = bodyNow;
+                    loggedLevel = appliedLevel;
+                    Debug.Log("TopDownJump '" + name + "': on level " + appliedLevel + "; the tile under the middle of the body is level " + centreNow +
+                              ", the highest tile under any part of it is level " + bodyNow + ". It drops once that last number is below " + appliedLevel + ".", this);
+                }
             }
 
             // Walking off the edge: the level drops only once the WHOLE body is off the tiles of this level (the same rule as before).
@@ -1486,6 +1593,14 @@ namespace Cainos.PixelArtTopDown_Basic
             unsupportedFor = 0f;
             fallHigh = 1f;
             fallShadowLift = landing * heightPerLevel;
+            fallElapsed = 0f;
+            blockedLogged = false;
+            SetSortingLayer(DesiredSorting(appliedLevel));   // during the fall the layers are those of the level it passes
+
+            if (logLevels)
+            {
+                Debug.Log("TopDownJump '" + name + "': falls from level " + fallFromLevel + " to level " + landing + (forced ? " (forced)" : "") + ".", this);
+            }
 
             if (!airborneOrder.Contains(this)) airborneOrder.Add(this);   // drawn above the sprites it falls past, like a jumper
             SetHittable(false);                                           // no hurt box in the air
@@ -1512,6 +1627,12 @@ namespace Cainos.PixelArtTopDown_Basic
                 int next = appliedLevel - 1;
                 if (blockedFor < blockedLandingSeconds && BlockedAtLevel(next, null))
                 {
+                    if (!blockedLogged && lastBlocker != null)
+                    {
+                        blockedLogged = true;
+                        Debug.Log("TopDownJump on '" + name + "': the fall to level " + next + " is held up by the collider '" + lastBlocker.name +
+                                  "' (layer " + LayerMask.LayerToName(lastBlocker.gameObject.layer) + "). It lets go after " + blockedLandingSeconds + " s.", lastBlocker);
+                    }
                     blockedFor += dt;
                     fallDepth = Mathf.Min(fallDepth, fallFromLevel - appliedLevel + 0.99f);   // hold just above that level
                     break;
@@ -1521,8 +1642,13 @@ namespace Cainos.PixelArtTopDown_Basic
                 ApplyLevel(next);
             }
 
+            // What is SEEN: the sprite is drawn up to "Fall Draw Height" per level above its shadow and drops onto it with gravity. When the levels
+            // have a Height Per Level of their own, that height is used and the drop simply follows the levels.
+            fallElapsed += dt;
             float levelsLeft = Mathf.Max(0f, (fallFromLevel - landing) - fallDepth);
-            visualBase = Mathf.Max(landing, fallFromLevel - fallDepth) * heightPerLevel;
+            float drawHeight = heightPerLevel > 0f ? heightPerLevel : fallDrawHeight;
+            float rise = heightPerLevel > 0f ? 1f : Mathf.Clamp01(fallElapsed / FallLiftInSeconds);
+            visualBase = landing * heightPerLevel + levelsLeft * drawHeight * rise;
             fallShadowLift = landing * heightPerLevel;
             fallHigh = Mathf.Clamp01(levelsLeft);
 
@@ -1537,14 +1663,17 @@ namespace Cainos.PixelArtTopDown_Basic
             bool inAir = (airborne || falling) && drawAboveWhileAirborne;
             float lift = visualBase + arc;
 
+            // A jump is drawn on the top layer. A fall that follows the levels is drawn on the layer of the level it passes instead (see DesiredSorting).
+            bool onTop = inAir && !(falling && !airborne && world != null && sortAboveAll && fallFollowsLevels);
+
             // In the air the copy is shown even at ground height (take-off, a blocked landing): it is the one that is drawn on top.
             bool lifted = body != null && (lift > LiftEpsilon || inAir);
 
             if (lifted != proxyShown) SetLifted(lifted);
-            if (lifted) MirrorBody(lift, inAir);
+            if (lifted) MirrorBody(lift, onTop);
 
             LiftParts(lift);
-            SortParts(inAir);
+            SortParts(onTop);
             UpdateShadow();
         }
 

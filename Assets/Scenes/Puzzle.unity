@@ -47839,11 +47839,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5628018141983903107, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
       propertyPath: m_SortingLayer
-      value: 4
+      value: 5
       objectReference: {fileID: 0}
     - target: {fileID: 5628018141983903107, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
       propertyPath: m_SortingLayerID
-      value: -360749919
+      value: 714069359
       objectReference: {fileID: 0}
     - target: {fileID: 5628018141983903116, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
       propertyPath: m_Size.x
@@ -49468,6 +49468,8 @@ MonoBehaviour:
       sortingLayers: []
     tilemaps: []
     tilemapNameContains: Top
+  edgeOnlyColliders: 1
+  ownLevelEdgesBlock: 1
   defaults:
     fallEnabled: 1
     fallWhenUnsupported: 1
@@ -53931,6 +53933,8 @@ MonoBehaviour:
       sortingLayers: []
     tilemaps: []
     tilemapNameContains: 
+  edgeOnlyColliders: 1
+  ownLevelEdgesBlock: 1
   defaults:
     fallEnabled: 1
     fallWhenUnsupported: 1

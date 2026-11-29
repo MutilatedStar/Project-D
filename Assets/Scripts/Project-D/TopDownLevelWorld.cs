@@ -115,6 +115,10 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("A landing that is blocked (the spot below is inside something solid) waits this long, then comes down anyway.")]
         [Min(0.1f)] public float blockedLandingSeconds = 1f;
 
+        [Tooltip("How high above the ground (world units, per level fallen) the sprite is drawn at the start of a fall, so the fall is SEEN: " +
+                 "the sprite drops down onto its shadow. Only used while falling, and only when Height Per Level is 0 (otherwise the levels' own height is used). 0 = no drop to see.")]
+        [Min(0f)] public float fallDrawHeight = 0.5f;
+
         [Tooltip("Show a shadow on the level the thing will land on while it falls.")]
         public bool showShadow = true;
 
@@ -280,6 +284,14 @@ namespace Cainos.PixelArtTopDown_Basic
                  "OFF (normal): its own level's edge is ignored, so it can walk off the edge and fall one level; only the edge of the level ABOVE stops it. " +
                  "ON: its own level's edge stops it as well (a ledge it has to jump off, or drop through a drop zone).")]
         [SerializeField] private bool ownLevelEdgesBlock = false;
+
+        [Header("Drawing the player")]
+        [Tooltip("ON: the player is drawn ABOVE every level's Tilemap (it keeps the sorting layer it started on) whichever level it stands on. " +
+                 "OFF: it is drawn on the sorting layer of its level, so higher Tilemaps cover it.")]
+        [SerializeField] private bool playerAboveAllLevels = true;
+        [Tooltip("ON: while the player FALLS it is drawn on the sorting layer of the level it is passing, so it drops behind the higher Tilemaps. " +
+                 "When it has landed it is drawn above everything again. Only used when Player Above All Levels is on.")]
+        [SerializeField] private bool fallFollowsLevels = true;
 
         [Header("Defaults for everything that falls")]
         [SerializeField] private FallSettings defaults = new FallSettings();
@@ -462,6 +474,15 @@ namespace Cainos.PixelArtTopDown_Basic
         /// <summary>True when at least one level has a Tilemap. Then a thing's level can be read from the tiles under it.</summary>
         public bool HasTilemaps { get; private set; }
 
+        /// <summary>A thing's own level edge stops it (see Own Level Edges Block).</summary>
+        public bool OwnLevelEdgesBlock { get { return ownLevelEdgesBlock; } }
+
+        /// <summary>The player is drawn above every level's Tilemap, whichever level it stands on.</summary>
+        public bool PlayerAboveAllLevels { get { return playerAboveAllLevels; } }
+
+        /// <summary>While falling, the player is drawn on the sorting layer of the level it passes.</summary>
+        public bool FallFollowsLevels { get { return fallFollowsLevels; } }
+
         /// <summary>The Tilemaps of this level (never null).</summary>
         public Tilemap[] TilemapsOf(int level)
         {
@@ -492,6 +513,20 @@ namespace Cainos.PixelArtTopDown_Basic
                 }
             }
             return 0;
+        }
+
+        /// <summary>The LOWEST level under any part of a body: when this is above the level it is on, the whole body is over higher ground.</summary>
+        public int LowestHeightUnder(Bounds body)
+        {
+            Vector3 c = body.center;
+            Vector3 e = body.extents * 0.9f;
+
+            int h = HeightAt(c);
+            h = Mathf.Min(h, HeightAt(new Vector2(c.x - e.x, c.y - e.y)));
+            h = Mathf.Min(h, HeightAt(new Vector2(c.x + e.x, c.y - e.y)));
+            h = Mathf.Min(h, HeightAt(new Vector2(c.x - e.x, c.y + e.y)));
+            h = Mathf.Min(h, HeightAt(new Vector2(c.x + e.x, c.y + e.y)));
+            return h;
         }
 
         /// <summary>The highest level under ANY part of a body (its middle and its four corners, a little inside the edge).</summary>
