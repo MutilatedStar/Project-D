@@ -268,9 +268,18 @@ namespace Cainos.PixelArtTopDown_Basic
         [SerializeField] private WorldLevel[] levels =
         {
             new WorldLevel { name = "Ground", physicsLayer = "Layer 1", sortingLayer = "Layer 1", tilemapNameContains = "Background" },
-            new WorldLevel { name = "Level 1", physicsLayer = "Layer 2", sortingLayer = "Layer 2", tilemapNameContains = "Middle" },
-            new WorldLevel { name = "Level 2", physicsLayer = "Layer 3", sortingLayer = "Layer 3", tilemapNameContains = "Top" }
+            new WorldLevel { name = "Level 1", physicsLayer = "Layer 2", sortingLayer = "Layer 2", tilemapNameContains = "Middleground" },
+            new WorldLevel { name = "Level 2", physicsLayer = "Layer 3", sortingLayer = "Layer 3", tilemapNameContains = "Foreground" }
         };
+
+        [Header("Colliders of the levels' Tilemaps")]
+        [Tooltip("ON: when the game starts, the colliders of every level's Tilemap are merged so that only the OUTLINE (the edge of the level) can be touched. " +
+                 "The tiles inside no longer have colliders, so nothing can be trapped between them.")]
+        [SerializeField] private bool edgeOnlyColliders = true;
+        [Tooltip("A thing only touches the edge of the level it is on and the edge of the level ABOVE it. The level below is ignored completely. " +
+                 "OFF (normal): its own level's edge is ignored, so it can walk off the edge and fall one level; only the edge of the level ABOVE stops it. " +
+                 "ON: its own level's edge stops it as well (a ledge it has to jump off, or drop through a drop zone).")]
+        [SerializeField] private bool ownLevelEdgesBlock = false;
 
         [Header("Defaults for everything that falls")]
         [SerializeField] private FallSettings defaults = new FallSettings();
@@ -360,6 +369,7 @@ namespace Cainos.PixelArtTopDown_Basic
         private int[] physicsIds;
         private int[] sortingIds;
         private Tilemap[][] mapsByLevel;    // the Tilemaps of every level, resolved once
+        private Collider2D[][] collidersByLevel;   // the collider that is the edge of every level (the merged outline, or the Tilemap's own collider)
 
         /// <summary>Number of levels, the ground included (always at least 1).</summary>
         public int LevelCount
@@ -519,6 +529,90 @@ namespace Cainos.PixelArtTopDown_Basic
             return -1;
         }
 
+        // ------------------------------------------------------------ the edge of each level
+
+        /// <summary>The colliders that are the edge of this level (never null).</summary>
+        public Collider2D[] CollidersOfLevel(int level)
+        {
+            EnsurePrepared();
+            if (collidersByLevel == null || level < 0 || level >= collidersByLevel.Length) return new Collider2D[0];
+            return collidersByLevel[level];
+        }
+
+        /// <summary>
+        /// Does something standing on bodyLevel touch the edge of colliderLevel?
+        ///   its own level   -> yes when Own Level Edges Block is on
+        ///   the level above -> yes (the cliff it has to jump up)
+        ///   any other level -> no, the level below is ignored completely
+        ///   in the air      -> no edge at all (it is flying over them)
+        /// </summary>
+        public bool ShouldCollide(int bodyLevel, int colliderLevel, bool inAir)
+        {
+            if (colliderLevel < 0) return true;
+            if (inAir) return false;
+            if (colliderLevel == bodyLevel) return ownLevelEdgesBlock;
+            return colliderLevel == bodyLevel + 1;
+        }
+
+        /// <summary>Switches the collision between the body's colliders and the edge of every level on or off to match ShouldCollide.</summary>
+        public void ApplyLevelColliders(Collider2D[] body, int bodyLevel, bool inAir)
+        {
+            EnsurePrepared();
+            if (collidersByLevel == null || body == null) return;
+
+            for (int level = 0; level < collidersByLevel.Length; level++)
+            {
+                bool ignore = !ShouldCollide(bodyLevel, level, inAir);
+                Collider2D[] edges = collidersByLevel[level];
+                for (int e = 0; e < edges.Length; e++)
+                {
+                    if (edges[e] == null) continue;
+                    for (int b = 0; b < body.Length; b++)
+                    {
+                        if (body[b] != null) Physics2D.IgnoreCollision(body[b], edges[e], ignore);
+                    }
+                }
+            }
+        }
+
+        // Merges each level's Tilemap collider into one OUTLINE (edge only), so the tiles in the middle stop being obstacles.
+        private void BuildLevelColliders()
+        {
+            collidersByLevel = new Collider2D[mapsByLevel.Length][];
+            for (int level = 0; level < mapsByLevel.Length; level++)
+            {
+                List<Collider2D> edges = new List<Collider2D>();
+                Tilemap[] maps = mapsByLevel[level];
+                for (int m = 0; m < maps.Length; m++)
+                {
+                    Tilemap tm = maps[m];
+                    if (tm == null) continue;
+
+                    TilemapCollider2D tc = tm.GetComponent<TilemapCollider2D>();
+                    if (tc == null) continue;   // this Tilemap has no collider
+
+                    Collider2D edge = tc;
+                    if (edgeOnlyColliders && Application.isPlaying)
+                    {
+                        CompositeCollider2D composite = tm.GetComponent<CompositeCollider2D>();
+                        if (composite == null)
+                        {
+                            Rigidbody2D body = tm.GetComponent<Rigidbody2D>();
+                            if (body == null) body = tm.gameObject.AddComponent<Rigidbody2D>();
+                            body.bodyType = RigidbodyType2D.Static;
+                            composite = tm.gameObject.AddComponent<CompositeCollider2D>();
+                        }
+                        composite.geometryType = CompositeCollider2D.GeometryType.Outlines;
+                        composite.generationType = CompositeCollider2D.GenerationType.Synchronous;
+                        tc.compositeOperation = Collider2D.CompositeOperation.Merge;
+                        edge = composite;
+                    }
+                    edges.Add(edge);
+                }
+                collidersByLevel[level] = edges.ToArray();
+            }
+        }
+
         private void ResolveTilemaps()
         {
             int count = levels.Length;
@@ -583,6 +677,7 @@ namespace Cainos.PixelArtTopDown_Basic
 
             if (HasTilemaps)
             {
+                BuildLevelColliders();
                 Debug.Log("TopDownLevelWorld: levels read from Tilemaps (lowest first):\n" + report, this);
             }
             else

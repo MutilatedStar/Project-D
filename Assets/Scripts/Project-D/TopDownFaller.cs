@@ -254,11 +254,30 @@ namespace Cainos.PixelArtTopDown_Basic
 
         // ------------------------------------------------------------ every frame
 
+        // Which levels' edges the body touches (see TopDownLevelWorld.ShouldCollide). Re-applied when the level or the fall state changes.
+        private int colliderLevelApplied = -2;
+        private bool colliderFallApplied;
+        private float colliderRefreshIn;
+
+        private void RefreshLevelColliders(float dt)
+        {
+            if (!world.HasTilemaps) return;
+
+            colliderRefreshIn -= dt;
+            if (appliedLevel == colliderLevelApplied && falling == colliderFallApplied && colliderRefreshIn > 0f) return;
+
+            colliderLevelApplied = appliedLevel;
+            colliderFallApplied = falling;
+            colliderRefreshIn = 1f;
+            world.ApplyLevelColliders(bodyColliders, appliedLevel, falling);
+        }
+
         private void Update()
         {
             if (!ready) return;
 
             float dt = Time.deltaTime;
+            RefreshLevelColliders(dt);
             if (falling)
             {
                 FallStep(dt);

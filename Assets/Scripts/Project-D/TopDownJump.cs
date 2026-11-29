@@ -315,6 +315,11 @@ namespace Cainos.PixelArtTopDown_Basic
         private int fallForcedLevel = -1;   // tile mode, >= 0: FallTo(level) lands on exactly this level whatever is below
         private const float ResyncSeconds = 0.3f;
 
+        // Tile mode: which levels' edges the body touches. Re-applied when the level or the air/ground state changes (and now and then).
+        private int colliderLevelApplied = -2;
+        private bool colliderAirApplied;
+        private float colliderRefreshIn;
+
         // Colliders that stopped blocking us for this jump, and colliders we are standing on (one per level climbed).
         private readonly HashSet<Collider2D> ignored = new HashSet<Collider2D>();
         private readonly List<Collider2D> supports = new List<Collider2D>();
@@ -776,6 +781,23 @@ namespace Cainos.PixelArtTopDown_Basic
 
             // While falling, FallStep sets the lift itself.
             if (!falling) visualBase = Mathf.MoveTowards(visualBase, (tileMode ? appliedLevel : supports.Count) * heightPerLevel, LevelLiftSpeed * dt);
+
+            RefreshLevelColliders(dt, false);
+        }
+
+        // The body only touches the edge of its own level and the level above it (see TopDownLevelWorld.ShouldCollide). In the air it touches none.
+        private void RefreshLevelColliders(float dt, bool force)
+        {
+            if (!tileMode) return;
+
+            bool inAir = airborne || falling;
+            colliderRefreshIn -= dt;
+            if (!force && appliedLevel == colliderLevelApplied && inAir == colliderAirApplied && colliderRefreshIn > 0f) return;
+
+            colliderLevelApplied = appliedLevel;
+            colliderAirApplied = inAir;
+            colliderRefreshIn = 1f;   // a collider that was switched off and on again forgets what it ignores
+            world.ApplyLevelColliders(solids, appliedLevel, inAir);
         }
 
         private void BeginJump()
@@ -785,6 +807,7 @@ namespace Cainos.PixelArtTopDown_Basic
             blockedFor = 0f;
             arc = 0f;
             takeoffPosition = rb.position;
+            RefreshLevelColliders(0f, true);   // the edges stop blocking before the first physics step of the jump
 
             if (!airborneOrder.Contains(this)) airborneOrder.Add(this);   // drawn above everyone who took off before
 
@@ -934,6 +957,12 @@ namespace Cainos.PixelArtTopDown_Basic
 
         private void SetPairIgnored(Collider2D other, bool ignore)
         {
+            if (!ignore && tileMode)
+            {
+                int edgeLevel = world.LevelOfTilemap(other);
+                if (edgeLevel >= 0 && !world.ShouldCollide(appliedLevel, edgeLevel, airborne || falling)) ignore = true;
+            }
+
             for (int s = 0; s < solids.Length; s++)
             {
                 if (solids[s] != null) Physics2D.IgnoreCollision(solids[s], other, ignore);
@@ -994,11 +1023,29 @@ namespace Cainos.PixelArtTopDown_Basic
             foreach (Collider2D c in ignored)
             {
                 if (c == null || c == climbOnto) continue;
+                if (tileMode && world.LevelOfTilemap(c) >= 0) continue;   // the edges of the levels are judged below, by level, not by layer
                 int otherLayer = c.gameObject.layer;
                 bool collidesThere = !Physics2D.GetIgnoreLayerCollision(destinationLayer, otherLayer);
                 bool collidesNow = fallEnabled && !Physics2D.GetIgnoreLayerCollision(currentPhysics, otherLayer);
                 if (!collidesThere && !collidesNow) continue;   // would not collide anyway
                 if (OverlapsBody(c)) return false;
+            }
+
+            // Tile mode: the edges of the level we land on (and the one above it) would shove us if they overlapped us when they switch back on.
+            if (tileMode)
+            {
+                for (int level = 0; level < physicsByLevel.Length; level++)
+                {
+                    bool touchesThere = world.ShouldCollide(destination, level, false);
+                    bool touchesNow = fallEnabled && world.ShouldCollide(appliedLevel, level, false);
+                    if (!touchesThere && !touchesNow) continue;
+
+                    Collider2D[] edges = world.CollidersOfLevel(level);
+                    for (int e = 0; e < edges.Length; e++)
+                    {
+                        if (edges[e] != null && OverlapsBody(edges[e])) return false;
+                    }
+                }
             }
 
             ReleaseSupportsTo(keep, false);
