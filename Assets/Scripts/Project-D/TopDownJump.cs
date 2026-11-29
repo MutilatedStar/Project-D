@@ -187,9 +187,6 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("Prints, once at the start, the Jump keys this player really answers to and where they come from. Switch it off once the keys are right. " +
                  "Also in Play mode: the three dots of this component > Log Jump Keys.")]
         [SerializeField] private bool logKeysAtStart = true;
-        [Tooltip("Prints, at every landing that does NOT climb a level, what was under the player's feet and the rule it got (Solid / Over / Climb), " +
-                 "and which collider blocks a landing that is stuck. Use it to find out why a jump onto a ledge does not climb. Switch it off once it works.")]
-        [SerializeField] private bool logLandings = true;
 
         // ------------------------------------------------------------ what other scripts can use
 
@@ -345,6 +342,22 @@ namespace Cainos.PixelArtTopDown_Basic
         private const int ShadowTextureWidth = 16;
         private const int ShadowTextureHeight = 8;
         private const float ShadowPixelsPerUnit = 16f;
+
+        /// <summary>The soft pixel ellipse every jump shadow shares (made the first time it is asked for).</summary>
+        public static Sprite SharedShadowSprite
+        {
+            get
+            {
+                if (madeShadowSprite == null) madeShadowSprite = CreateShadowSprite();
+                return madeShadowSprite;
+            }
+        }
+
+        /// <summary>That sprite's size in world units at scale 1 (width, height).</summary>
+        public static Vector2 SharedShadowNaturalSize
+        {
+            get { return new Vector2(ShadowTextureWidth / ShadowPixelsPerUnit, ShadowTextureHeight / ShadowPixelsPerUnit); }
+        }
 
         // ------------------------------------------------------------ setup
 
@@ -728,8 +741,6 @@ namespace Cainos.PixelArtTopDown_Basic
             blockedFor = 0f;
             arc = 0f;
             takeoffPosition = rb.position;
-            noClimbLogged = false;
-            blockedLogged = null;
 
             if (!airborneOrder.Contains(this)) airborneOrder.Add(this);   // drawn above everyone who took off before
 
@@ -905,7 +916,6 @@ namespace Cainos.PixelArtTopDown_Basic
 
             // A jump-on collider under the feet that we were not standing on yet: climb onto it.
             Collider2D climbOnto = FindNewSupport(feet, keep);
-            if (climbOnto == null) LogWhyNoClimb(feet);
 
             // Nothing new to climb onto: a support we only just left with the middle of the body, but still overlap, keeps us up.
             // (Letting go would turn its collision back on inside the player and shove them off. With something new to climb onto the
@@ -928,11 +938,7 @@ namespace Cainos.PixelArtTopDown_Basic
                 bool collidesThere = !Physics2D.GetIgnoreLayerCollision(destinationLayer, otherLayer);
                 bool collidesNow = fallEnabled && !Physics2D.GetIgnoreLayerCollision(currentPhysics, otherLayer);
                 if (!collidesThere && !collidesNow) continue;   // would not collide anyway
-                if (OverlapsBody(c))
-                {
-                    LogBlockedLanding(c);
-                    return false;
-                }
+                if (OverlapsBody(c)) return false;
             }
 
             ReleaseSupportsTo(keep, false);
@@ -946,46 +952,6 @@ namespace Cainos.PixelArtTopDown_Basic
             if (fallEnabled && supports.Count < appliedLevel) fallAfterLanding = true;
             else ApplyLevel(supports.Count);
             return true;
-        }
-
-        // ---- landing diagnostics (Log Landings). TryLand runs every frame while a landing is blocked, so each message is printed once per jump.
-        private bool noClimbLogged;
-        private Collider2D blockedLogged;
-
-        private void LogWhyNoClimb(Vector2 feet)
-        {
-            if (!logLandings || noClimbLogged) return;
-            noClimbLogged = true;
-
-            int n = Physics2D.OverlapPoint(feet, pointFilter, pointResults);
-            int shown = 0;
-            for (int i = 0; i < n; i++)
-            {
-                Collider2D c = pointResults[i];
-                if (c == null || c.transform.IsChildOf(transform)) continue;
-
-                shown++;
-                Debug.Log("TopDownJump on '" + name + "': no climb. Under the feet at " + feet + ": '" + c.name + "', physics layer " +
-                          LayerMask.LayerToName(c.gameObject.layer) + ", rule = " + RuleFor(c) +
-                          (RuleFor(c) == Rule.Climb ? " (already a support)" : "") + ".", c);
-            }
-
-            if (shown == 0)
-            {
-                Debug.Log("TopDownJump on '" + name + "': no climb. There is NO collider under the feet at " + feet + ", so there is nothing to land on. " +
-                          "Either the ledge's collider does not cover where the player lands (Jump On needs a collider over the whole raised area), " +
-                          "or the jump did not carry the player far enough.", this);
-            }
-        }
-
-        private void LogBlockedLanding(Collider2D blocker)
-        {
-            if (!logLandings || blockedLogged == blocker) return;
-            blockedLogged = blocker;
-
-            Debug.Log("TopDownJump on '" + name + "': landing blocked by '" + blocker.name + "' (physics layer " + LayerMask.LayerToName(blocker.gameObject.layer) +
-                      ", rule = " + RuleFor(blocker) + "). It was flown over and still overlaps the body, so the player glides until it is clear and is then sent " +
-                      "back to the take-off spot after " + blockedLandingSeconds + "s.", blocker);
         }
 
         private Collider2D FindNewSupport(Vector2 feet, int keep)
