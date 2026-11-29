@@ -89,6 +89,12 @@ namespace Cainos.PixelArtTopDown_Basic
     ///                taken by something solid, the fall waits (up to "Blocked Landing Seconds") for it to clear. Landing can hurt ("Fall Damage").
     ///                FallTo(level) starts a fall from code (a trapdoor, a bridge that gives way).
     ///
+    /// LEVELS FROM THE TILEMAPS   With "Use World Settings" ticked and the TopDownLevelWorld knowing the Tilemap of every level (Background / Middle / Top),
+    ///                the player's level is read from the TILES under its body, not from colliders. So it knows which level it is on from the first frame,
+    ///                a jump climbs exactly ONE level (onto the next level's tiles), and walking off the edge of the tiles of its level drops it, one level
+    ///                at a time, onto the highest level that still has a tile under it. The colliders of a level's edge (the cliff) are only the walls that
+    ///                stop you walking up: the jump passes the cliff of the NEXT level up by itself.
+    ///
     /// TopDownCharacterController asks for the jump (TryJump) and reads IsInAir / SpeedMultiplier. This component does the rest.
     /// Needs CoopHealth.cs (the Airborne flag) and the player's solid (non-trigger) collider on this object or a child.
     ///
@@ -98,9 +104,14 @@ namespace Cainos.PixelArtTopDown_Basic
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Rigidbody2D))]
-    public class TopDownJump : MonoBehaviour
+    public class TopDownJump : MonoBehaviour, ILevelFaller
     {
         // ------------------------------------------------------------ inspector
+
+        [Header("World (levels and fall numbers from the TopDownLevelWorld)")]
+        [Tooltip("ON: the levels (their layers and Tilemaps) and the fall numbers come from the TopDownLevelWorld, so the player, the foes and the drop zones all agree. " +
+                 "The Levels list and the Fall numbers below are then ignored. OFF: this script's own Levels list and collider rules are used, like before.")]
+        [SerializeField] private bool useWorldSettings = true;
 
         [Header("The hop")]
         [Tooltip("How high the sprite rises at the top of the jump, in world units.")]
@@ -196,8 +207,8 @@ namespace Cainos.PixelArtTopDown_Basic
         /// <summary>Multiply the walking speed by this: the air speed while jumping, 1 on the ground.</summary>
         public float SpeedMultiplier { get { return airborne ? airSpeedMultiplier : 1f; } }
 
-        /// <summary>0 on the ground, 1 after one step up, 2 after two...</summary>
-        public int Level { get { return supports.Count; } }
+        /// <summary>0 on the ground, 1 on the first raised level, 2 on the second... (the level whose layers the player is on right now).</summary>
+        public int Level { get { return appliedLevel; } }
 
         /// <summary>How high the sprite is drawn above the ground right now (arc plus the height of the level).</summary>
         public float Height { get { return visualBase + arc; } }
@@ -243,6 +254,16 @@ namespace Cainos.PixelArtTopDown_Basic
         {
             if (airborne || falling || !isActiveAndEnabled) return false;
 
+            if (tileMode)
+            {
+                level = Mathf.Clamp(level, 0, appliedLevel);
+                if (level >= appliedLevel) return false;
+
+                if (fallEnabled) BeginTileFall(level, true);
+                else ApplyLevel(level);
+                return true;
+            }
+
             level = Mathf.Clamp(level, 0, supports.Count);
             if (level >= supports.Count) return false;
 
@@ -281,6 +302,18 @@ namespace Cainos.PixelArtTopDown_Basic
         private float fallHigh;             // 0..1: how far above the landing spot the player still is (the shadow's size follows it)
         private float fallShadowLift;       // where the shadow sits while falling: on the level the player will land on
         private readonly List<Collider2D> fallOverlaps = new List<Collider2D>(16);
+
+        // The world. tileMode = the levels are read from the Tilemaps (see SetUpWorld).
+        private TopDownLevelWorld world;
+        private TopDownLevelToggle toggle;
+        private bool tileMode;
+        private bool fallWhenUnsupported = true;
+        private float unsupportedDelay = 0.05f;
+        private float unsupportedFor;
+        private float resyncUntil;          // until then the level is simply read from the tiles under the feet (scene start, a door, a teleport)
+        private int pendingLanding;         // tile mode: the level a jump came down on when that is lower than where it began (the fall that follows ends there)
+        private int fallForcedLevel = -1;   // tile mode, >= 0: FallTo(level) lands on exactly this level whatever is below
+        private const float ResyncSeconds = 0.3f;
 
         // Colliders that stopped blocking us for this jump, and colliders we are standing on (one per level climbed).
         private readonly HashSet<Collider2D> ignored = new HashSet<Collider2D>();
@@ -371,6 +404,7 @@ namespace Cainos.PixelArtTopDown_Basic
                                  "(only the colliders in Hurtboxes are switched off).", this);
             }
 
+            SetUpWorld();
             CacheColliders();
             BuildSpriteProxy();
             BuildShadow();
@@ -416,11 +450,14 @@ namespace Cainos.PixelArtTopDown_Basic
         private void OnEnable()
         {
             FloorController.FloorChanged += HandleFloorChanged;
+            TopDownLevelWorld.Register(this);
+            resyncUntil = Time.time + ResyncSeconds;
         }
 
         private void OnDisable()
         {
             FloorController.FloorChanged -= HandleFloorChanged;
+            TopDownLevelWorld.Unregister(this);
             ResetToGround();
         }
 
@@ -546,6 +583,12 @@ namespace Cainos.PixelArtTopDown_Basic
         // Level 0 = the layers the player starts on. Each entry of Levels adds one step up; a blank or unknown name keeps the one below.
         private void BuildLevels()
         {
+            if (world != null)
+            {
+                BuildWorldLevels();
+                return;
+            }
+
             int count = levels != null ? levels.Length : 0;
             physicsByLevel = new int[count + 1];
             sortingByLevel = new int[count + 1];
@@ -728,10 +771,11 @@ namespace Cainos.PixelArtTopDown_Basic
 
             if (airborne) FlyStep(dt);
             else if (falling) FallStep(dt);
+            else if (tileMode) TileGroundStep(dt);
             else if (supports.Count > 0) StepDownIfUnsupported();
 
             // While falling, FallStep sets the lift itself.
-            if (!falling) visualBase = Mathf.MoveTowards(visualBase, supports.Count * heightPerLevel, LevelLiftSpeed * dt);
+            if (!falling) visualBase = Mathf.MoveTowards(visualBase, (tileMode ? appliedLevel : supports.Count) * heightPerLevel, LevelLiftSpeed * dt);
         }
 
         private void BeginJump()
@@ -819,6 +863,9 @@ namespace Cainos.PixelArtTopDown_Basic
             RestoreCollisions();
             ReleaseSupportsTo(0, true);
             SetHittable(true);
+            unsupportedFor = 0f;
+            fallForcedLevel = -1;
+            resyncUntil = Time.time + ResyncSeconds;   // tile mode: the level is read from the tiles again once the player is where it is going to be
 
             if (proxyShown) SetLifted(false);
             SortParts(false);   // after ReleaseSupportsTo: parts go back to the layer the player ends up on
@@ -859,7 +906,7 @@ namespace Cainos.PixelArtTopDown_Basic
                 Collider2D c = scanResults[i];
                 if (c == null || ignored.Contains(c) || c.transform.IsChildOf(transform)) continue;
                 if (IndexInSupports(c, supports.Count) >= 0) continue;   // already passed: we stand on it
-                if (RuleFor(c) == Rule.Solid) continue;
+                if (RuleFor(c) == Rule.Solid && !CliffAbove(c)) continue;
 
                 SetPairIgnored(c, true);
                 ignored.Add(c);
@@ -909,23 +956,36 @@ namespace Cainos.PixelArtTopDown_Basic
         private bool TryLand()
         {
             Vector2 feet = FeetPoint;
+            int keep;
+            Collider2D climbOnto = null;
+            int destination;
 
-            // Supports still under the feet, from the top down (a support we jumped away from is let go).
-            int keep = supports.Count;
-            while (keep > 0 && !IsUnder(supports[keep - 1], feet)) keep--;
-
-            // A jump-on collider under the feet that we were not standing on yet: climb onto it.
-            Collider2D climbOnto = FindNewSupport(feet, keep);
-
-            // Nothing new to climb onto: a support we only just left with the middle of the body, but still overlap, keeps us up.
-            // (Letting go would turn its collision back on inside the player and shove them off. With something new to climb onto the
-            // centre rule above stays, so hopping between two neighbouring jump-on things does not stack a level.)
-            if (climbOnto == null)
+            if (tileMode)
             {
-                while (keep < supports.Count && StillOn(supports[keep], feet)) keep++;
+                // The tiles say where we came down: onto the next level up (one level at most), staying, or lower.
+                keep = 0;
+                destination = TileLandingLevel(feet);
+                if (destination < 0) return false;   // the tiles under us are two or more levels up: too high to land on
             }
+            else
+            {
+                // Supports still under the feet, from the top down (a support we jumped away from is let go).
+                keep = supports.Count;
+                while (keep > 0 && !IsUnder(supports[keep - 1], feet)) keep--;
 
-            int destination = keep + (climbOnto != null ? 1 : 0);
+                // A jump-on collider under the feet that we were not standing on yet: climb onto it.
+                climbOnto = FindNewSupport(feet, keep);
+
+                // Nothing new to climb onto: a support we only just left with the middle of the body, but still overlap, keeps us up.
+                // (Letting go would turn its collision back on inside the player and shove them off. With something new to climb onto the
+                // centre rule above stays, so hopping between two neighbouring jump-on things does not stack a level.)
+                if (climbOnto == null)
+                {
+                    while (keep < supports.Count && StillOn(supports[keep], feet)) keep++;
+                }
+
+                destination = keep + (climbOnto != null ? 1 : 0);
+            }
             if (destination >= physicsByLevel.Length) return false;   // nothing higher to stand on
 
             // Anything else we flew over and still overlap would shove the player out when it becomes solid again.
@@ -949,8 +1009,13 @@ namespace Cainos.PixelArtTopDown_Basic
             }
 
             // Landing LOWER than the level the jump started from: the way down is a fall (StartFall runs when the jump has ended).
-            if (fallEnabled && supports.Count < appliedLevel) fallAfterLanding = true;
-            else ApplyLevel(supports.Count);
+            int standing = tileMode ? destination : supports.Count;
+            if (fallEnabled && standing < appliedLevel)
+            {
+                fallAfterLanding = true;
+                pendingLanding = standing;
+            }
+            else ApplyLevel(standing);
             return true;
         }
 
@@ -1072,6 +1137,13 @@ namespace Cainos.PixelArtTopDown_Basic
 
         private void StartFall()
         {
+            if (tileMode)
+            {
+                int landing = Mathf.Clamp(pendingLanding, 0, appliedLevel);
+                if (landing < appliedLevel) BeginTileFall(landing, false);
+                return;
+            }
+
             if (appliedLevel <= supports.Count)
             {
                 ApplyLevel(supports.Count);   // nothing to fall through
@@ -1096,6 +1168,12 @@ namespace Cainos.PixelArtTopDown_Basic
         // support makes the fall longer, and passing over a jump-on collider catches the fall on it.
         private void FallStep(float dt)
         {
+            if (tileMode)
+            {
+                TileFallStep(dt);
+                return;
+            }
+
             Vector2 feet = FeetPoint;
 
             int keep = supports.Count;
@@ -1193,6 +1271,7 @@ namespace Cainos.PixelArtTopDown_Basic
                     Collider2D c = fallOverlaps[i];
                     if (c == null || c == except || c.transform.IsChildOf(transform)) continue;
                     if (IndexInSupports(c, supports.Count) >= 0) continue;   // what we stand on is passable
+                    if (tileMode && world.LevelOfTilemap(c) > level) continue;   // the cliff of a higher level is a wall for the level below it, not for us
                     return true;
                 }
             }
@@ -1210,6 +1289,197 @@ namespace Cainos.PixelArtTopDown_Basic
 
             float amount = hurting * fallDamagePerLevel * DifficultyRules.TrapDamageScale;
             if (amount > 0f) health.ApplyDamage(amount);
+        }
+
+        // ------------------------------------------------------------ the world: levels read from the Tilemaps
+
+        // Takes the level layers, the Tilemaps and the fall numbers from the TopDownLevelWorld (when Use World Settings is on).
+        private void SetUpWorld()
+        {
+            if (!useWorldSettings) return;
+
+            world = TopDownLevelWorld.Active;
+            if (world == null) return;
+
+            toggle = GetComponent<TopDownLevelToggle>();
+            FallSettings cfg = world.SettingsFor(gameObject, toggle);
+            fallEnabled = cfg.fallEnabled;
+            fallSecondsPerLevel = Mathf.Max(0.05f, cfg.fallSecondsPerLevel);
+            fallDamage = cfg.fallDamage;
+            fallDamagePerLevel = cfg.damagePerLevel;
+            safeFallLevels = cfg.safeFallLevels;
+            heightPerLevel = cfg.heightPerLevel;
+            blockedLandingSeconds = Mathf.Max(0.1f, cfg.blockedLandingSeconds);
+            fallWhenUnsupported = cfg.fallWhenUnsupported;
+            unsupportedDelay = Mathf.Max(0f, cfg.unsupportedDelay);
+
+            tileMode = world.HasTilemaps;
+            if (!tileMode)
+            {
+                Debug.LogWarning("TopDownJump on '" + name + "': the TopDownLevelWorld has no Tilemap on any level, so the player cannot read its level from the tiles " +
+                                 "and uses the old collider rules (a jump-on collider has to have an AREA, an edge-only collider cannot be stood on). " +
+                                 "Fill in \"Tilemap Name Contains\" on the world's levels.", this);
+            }
+        }
+
+        // Levels = the world's levels. The player's own level is read from its physics layer, then its sorting layer; a player that is on neither
+        // keeps the layers it started on as the ground. In tile mode the tiles under the feet correct it a moment after the start (see TileGroundStep).
+        private void BuildWorldLevels()
+        {
+            int count = world.LevelCount;
+            physicsByLevel = new int[count];
+            sortingByLevel = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                physicsByLevel[i] = world.PhysicsLayerOf(i);
+                sortingByLevel[i] = world.SortingLayerIdOf(i);
+            }
+
+            int startPhysics = gameObject.layer;
+            int startSorting = body != null ? body.sortingLayerID : 0;
+
+            int level = world.LevelOfPhysicsLayer(startPhysics);
+            if (level < 0 && body != null) level = world.LevelOfSortingLayer(startSorting);
+            if (level < 0)
+            {
+                level = 0;
+                physicsByLevel[0] = startPhysics;
+                sortingByLevel[0] = startSorting;
+            }
+
+            airSortingByLevel = new int[count];
+            for (int i = 0; i < count; i++) airSortingByLevel[i] = ResolveAirSorting(sortingByLevel[i]);
+
+            currentPhysics = startPhysics;
+            currentSorting = startSorting;
+            appliedLevel = level;
+        }
+
+        // The player's solid body, as a box.
+        private Bounds BodyBounds
+        {
+            get
+            {
+                if (solids != null && solids.Length > 0 && solids[0] != null) return solids[0].bounds;
+                return new Bounds(rb.position, Vector3.one * 0.5f);
+            }
+        }
+
+        // Is this collider the cliff / wall of the level ONE above the player? A jump passes it by itself, so nothing has to be listed in Jump On.
+        // Never Jump Over still wins: the stage boundary and the walls stay solid.
+        private bool CliffAbove(Collider2D c)
+        {
+            if (!tileMode || world.LevelOfTilemap(c) != appliedLevel + 1) return false;
+
+            Renderer r = c.GetComponent<Renderer>();
+            if (r == null) r = c.GetComponentInParent<Renderer>();
+            return !neverJumpOver.Matches(c, r);
+        }
+
+        // Where a jump came down, from the tiles: -1 = too high to land on, otherwise the level to stand on.
+        //   the middle of the body is over the NEXT level's tiles  ->  climb onto it (one level at most)
+        //   two or more levels up                                  ->  refused
+        //   otherwise                                              ->  any part of the body over this level's tiles keeps us on it; with none we come down to what is under us
+        private int TileLandingLevel(Vector2 feet)
+        {
+            int from = appliedLevel;
+            int centre = world.HeightAt(feet);
+
+            if (centre > from + 1) return -1;
+            if (centre > from) return from + 1;
+            return Mathf.Min(world.HeightUnder(BodyBounds), from);
+        }
+
+        // Standing on the ground (not jumping, not falling).
+        private void TileGroundStep(float dt)
+        {
+            // Just spawned, or moved by a door: read the level from the tiles under the feet. No jump and no fall for that.
+            if (Time.time < resyncUntil)
+            {
+                int here = world.HeightAt(FeetPoint);
+                if (here != appliedLevel)
+                {
+                    ApplyLevel(here);
+                    visualBase = here * heightPerLevel;
+                }
+                unsupportedFor = 0f;
+                return;
+            }
+
+            if (appliedLevel <= 0 || !fallWhenUnsupported)
+            {
+                unsupportedFor = 0f;
+                return;
+            }
+
+            // Walking off the edge: the level drops only once the WHOLE body is off the tiles of this level (the same rule as before).
+            int standing = Mathf.Min(world.HeightUnder(BodyBounds), appliedLevel);
+            if (standing >= appliedLevel)
+            {
+                unsupportedFor = 0f;
+                return;
+            }
+
+            unsupportedFor += dt;
+            if (unsupportedFor < unsupportedDelay) return;
+
+            unsupportedFor = 0f;
+            if (fallEnabled) BeginTileFall(standing, false);
+            else ApplyLevel(standing);
+        }
+
+        private void BeginTileFall(int landing, bool forced)
+        {
+            falling = true;
+            fallFromLevel = appliedLevel;
+            fallForcedLevel = forced ? landing : -1;
+            fallDepth = 0f;
+            fallSpeed = 0f;
+            blockedFor = 0f;
+            unsupportedFor = 0f;
+            fallHigh = 1f;
+            fallShadowLift = landing * heightPerLevel;
+
+            if (!airborneOrder.Contains(this)) airborneOrder.Add(this);   // drawn above the sprites it falls past, like a jumper
+            SetHittable(false);                                           // no hurt box in the air
+
+            if (FallStarted != null) FallStarted(fallFromLevel - landing);
+        }
+
+        // Every frame of a fall. The player can steer, so the tiles under the body are read again each frame: sliding off a lower step makes
+        // the fall longer, passing over higher tiles catches it (it never climbs while falling).
+        private void TileFallStep(float dt)
+        {
+            int ground = world.HeightUnder(BodyBounds);
+            int landing = fallForcedLevel >= 0 ? Mathf.Min(fallForcedLevel, appliedLevel) : Mathf.Min(ground, appliedLevel);
+
+            // Gravity in levels per second squared, so that ONE level from rest takes "Fall Seconds Per Level".
+            float gravity = 2f / (fallSecondsPerLevel * fallSecondsPerLevel);
+            fallSpeed += gravity * dt;
+            fallDepth += fallSpeed * dt;
+
+            // The body steps down through the levels as it passes them, and its physics and sorting layers go with it.
+            int wanted = Mathf.Max(landing, fallFromLevel - Mathf.FloorToInt(fallDepth));
+            while (appliedLevel > wanted)
+            {
+                int next = appliedLevel - 1;
+                if (blockedFor < blockedLandingSeconds && BlockedAtLevel(next, null))
+                {
+                    blockedFor += dt;
+                    fallDepth = Mathf.Min(fallDepth, fallFromLevel - appliedLevel + 0.99f);   // hold just above that level
+                    break;
+                }
+
+                blockedFor = 0f;
+                ApplyLevel(next);
+            }
+
+            float levelsLeft = Mathf.Max(0f, (fallFromLevel - landing) - fallDepth);
+            visualBase = Mathf.Max(landing, fallFromLevel - fallDepth) * heightPerLevel;
+            fallShadowLift = landing * heightPerLevel;
+            fallHigh = Mathf.Clamp01(levelsLeft);
+
+            if (appliedLevel <= landing && fallDepth >= fallFromLevel - landing) EndFall();
         }
 
         // ------------------------------------------------------------ drawing

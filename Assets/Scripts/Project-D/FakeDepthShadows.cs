@@ -333,6 +333,15 @@ public class FakeDepthShadows : MonoBehaviour
                 if (tm.name.IndexOf(th.nameContains, StringComparison.OrdinalIgnoreCase) >= 0) return th.height;
             }
         }
+
+        // No name rule fits: the level the world put this Tilemap on is its height (0 = the ground, no shadow).
+        TopDownLevelWorld world = TopDownLevelWorld.Active;
+        if (world != null && world.HasTilemaps)
+        {
+            int level = world.LevelOfTilemap(tm);
+            if (level >= 0) return level;
+        }
+
         return TileHeightOf(sortingLayerId);
     }
 

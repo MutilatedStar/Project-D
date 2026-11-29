@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Tilemaps;
+using Cainos.PixelArtTopDown_Basic;
 
 /// <summary>
 /// EFFECT 1 - depth shadows. Lower tiles that sit NEXT TO higher tiles get a shadow cast onto them, so a raised block, a wall or a
@@ -145,6 +146,20 @@ public class DepthEdgeShadows : MonoBehaviour
     private HeightLevel[] ResolveLevels()
     {
         if (levels != null && levels.Length >= 2) return levels;
+
+        // The TopDownLevelWorld already says which Tilemaps are on which level (lowest first): the shadows use the same list, so the
+        // shadows, the player's jump and everything that falls always agree on what is higher.
+        TopDownLevelWorld world = TopDownLevelWorld.Active;
+        if (world != null && world.HasTilemaps && world.LevelCount >= 2)
+        {
+            HeightLevel[] fromWorld = new HeightLevel[world.LevelCount];
+            for (int i = 0; i < fromWorld.Length; i++)
+            {
+                fromWorld[i] = new HeightLevel { name = world.LevelAt(i).name, tilemaps = world.TilemapsOf(i) };
+            }
+            return fromWorld;
+        }
+
         if (levelNames == null || levelNames.Length < 2) return levels;
 
         Tilemap[] maps = FindObjectsByType<Tilemap>(FindObjectsInactive.Include, FindObjectsSortMode.None);

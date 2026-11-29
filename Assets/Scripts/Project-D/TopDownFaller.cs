@@ -322,6 +322,9 @@ namespace Cainos.PixelArtTopDown_Basic
         {
             if (level <= 0) return true;
 
+            // The world knows the Tilemap of every level: held up where a tile of this level (or a higher one) is under any part of the body.
+            if (world.HasTilemaps) return world.HeightUnder(BodyBounds) >= level;
+
             JumpColliderFilter surface = world.SurfaceOf(level);
             if (surface == null || surface.IsEmpty) return true;   // nothing says what holds this level up: it is solid everywhere
 
@@ -358,6 +361,16 @@ namespace Cainos.PixelArtTopDown_Basic
             Renderer r = c.GetComponent<Renderer>();
             if (r == null) r = c.GetComponentInParent<Renderer>();
             return surface.Matches(c, r);
+        }
+
+        // The body as a box: its first collider, or a small box at the object's position when it has none.
+        private Bounds BodyBounds
+        {
+            get
+            {
+                if (bodyColliders.Length > 0 && bodyColliders[0] != null) return bodyColliders[0].bounds;
+                return new Bounds(transform.position, Vector3.one * 0.2f);
+            }
         }
 
         // Where the body is: the middle of its first collider, or the object's position when it has none.
@@ -509,6 +522,7 @@ namespace Cainos.PixelArtTopDown_Basic
                     Collider2D c = overlaps[i];
                     if (c == null || c.transform.IsChildOf(transform)) continue;
                     if (surfaceKnown && IsSurface(c, surface)) continue;
+                    if (world.HasTilemaps && world.LevelOfTilemap(c) > level) continue;   // the cliff of a higher level is a wall for the level below it, not for us
                     return true;
                 }
             }

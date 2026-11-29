@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Tilemaps;
 
 namespace Cainos.PixelArtTopDown_Basic
 {
@@ -60,6 +61,14 @@ namespace Cainos.PixelArtTopDown_Basic
                  "A thing that is NOT over one of them falls to the level below. EMPTY = this level counts as solid floor everywhere, so nothing falls off it on its own " +
                  "(drop zones, code and the player's own jump rules can still drop things). Ignored for the ground level.")]
         public JumpColliderFilter surface = new JumpColliderFilter();
+
+        [Tooltip("The Tilemaps drawn at this height. A thing is standing on this level wherever one of them has a tile under it. " +
+                 "Drag them in, or leave EMPTY and type part of their NAME in the box below. The ORDER of the levels in the list is what says higher and lower.")]
+        public Tilemap[] tilemaps = new Tilemap[0];
+
+        [Tooltip("Used when Tilemaps is empty: every Tilemap whose NAME contains this text (capitals do not matter) is on this level. " +
+                 "For Tilemaps called Background / Middle / Top: Ground = Background, Level 1 = Middle, Level 2 = Top.")]
+        public string tilemapNameContains = "";
     }
 
     /// <summary>
@@ -258,9 +267,9 @@ namespace Cainos.PixelArtTopDown_Basic
                  "(physics layer and sorting layer are separate lists). A thing's level is read from its physics layer, then its sprite's sorting layer.")]
         [SerializeField] private WorldLevel[] levels =
         {
-            new WorldLevel { name = "Ground", physicsLayer = "Layer 1", sortingLayer = "Layer 1" },
-            new WorldLevel { name = "Level 1", physicsLayer = "Layer 2", sortingLayer = "Layer 2" },
-            new WorldLevel { name = "Level 2", physicsLayer = "Layer 3", sortingLayer = "Layer 3" }
+            new WorldLevel { name = "Ground", physicsLayer = "Layer 1", sortingLayer = "Layer 1", tilemapNameContains = "Background" },
+            new WorldLevel { name = "Level 1", physicsLayer = "Layer 2", sortingLayer = "Layer 2", tilemapNameContains = "Middle" },
+            new WorldLevel { name = "Level 2", physicsLayer = "Layer 3", sortingLayer = "Layer 3", tilemapNameContains = "Top" }
         };
 
         [Header("Defaults for everything that falls")]
@@ -350,6 +359,7 @@ namespace Cainos.PixelArtTopDown_Basic
         private bool prepared;
         private int[] physicsIds;
         private int[] sortingIds;
+        private Tilemap[][] mapsByLevel;    // the Tilemaps of every level, resolved once
 
         /// <summary>Number of levels, the ground included (always at least 1).</summary>
         public int LevelCount
@@ -432,6 +442,154 @@ namespace Cainos.PixelArtTopDown_Basic
                 physicsIds[i] = ResolvePhysicsLayer(level.physicsLayer, i > 0 ? physicsIds[i - 1] : 0, i);
                 sortingIds[i] = ResolveSortingLayer(level.sortingLayer, i > 0 ? sortingIds[i - 1] : 0, i);
                 level.surface.Prepare("TopDownLevelWorld level " + i, this);
+            }
+
+            ResolveTilemaps();
+        }
+
+        // ------------------------------------------------------------ the Tilemaps of each level (which level is higher, and what is under a point)
+
+        /// <summary>True when at least one level has a Tilemap. Then a thing's level can be read from the tiles under it.</summary>
+        public bool HasTilemaps { get; private set; }
+
+        /// <summary>The Tilemaps of this level (never null).</summary>
+        public Tilemap[] TilemapsOf(int level)
+        {
+            EnsurePrepared();
+            return mapsByLevel[Mathf.Clamp(level, 0, mapsByLevel.Length - 1)];
+        }
+
+        /// <summary>
+        /// The level whose Tilemap has a tile at this world point: the HIGHEST such level, or 0 (the ground) when there is none.
+        /// This is the one place that says how high the floor is at a spot.
+        /// </summary>
+        public int HeightAt(Vector2 worldPoint)
+        {
+            EnsurePrepared();
+            if (!HasTilemaps) return 0;
+
+            for (int level = mapsByLevel.Length - 1; level > 0; level--)
+            {
+                Tilemap[] maps = mapsByLevel[level];
+                for (int m = 0; m < maps.Length; m++)
+                {
+                    Tilemap tm = maps[m];
+                    if (tm == null || !tm.gameObject.activeInHierarchy) continue;
+
+                    Vector3Int cell = tm.WorldToCell(new Vector3(worldPoint.x, worldPoint.y, tm.transform.position.z));
+                    cell.z = 0;
+                    if (tm.HasTile(cell)) return level;
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>The highest level under ANY part of a body (its middle and its four corners, a little inside the edge).</summary>
+        public int HeightUnder(Bounds body)
+        {
+            Vector3 c = body.center;
+            Vector3 e = body.extents * 0.9f;
+
+            int h = HeightAt(c);
+            h = Mathf.Max(h, HeightAt(new Vector2(c.x - e.x, c.y - e.y)));
+            h = Mathf.Max(h, HeightAt(new Vector2(c.x + e.x, c.y - e.y)));
+            h = Mathf.Max(h, HeightAt(new Vector2(c.x - e.x, c.y + e.y)));
+            h = Mathf.Max(h, HeightAt(new Vector2(c.x + e.x, c.y + e.y)));
+            return h;
+        }
+
+        /// <summary>The level of the Tilemap this collider (or object) belongs to, or -1 when it is not on a level's Tilemap.</summary>
+        public int LevelOfTilemap(Component part)
+        {
+            EnsurePrepared();
+            if (!HasTilemaps || part == null) return -1;
+
+            Tilemap tm = part.GetComponent<Tilemap>();
+            if (tm == null) tm = part.GetComponentInParent<Tilemap>();
+            if (tm == null) return -1;
+
+            for (int level = 0; level < mapsByLevel.Length; level++)
+            {
+                Tilemap[] maps = mapsByLevel[level];
+                for (int m = 0; m < maps.Length; m++)
+                {
+                    if (maps[m] == tm) return level;
+                }
+            }
+            return -1;
+        }
+
+        private void ResolveTilemaps()
+        {
+            int count = levels.Length;
+            List<Tilemap>[] found = new List<Tilemap>[count];
+            bool byName = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                found[i] = new List<Tilemap>();
+                Tilemap[] dragged = levels[i].tilemaps;
+                if (dragged != null && dragged.Length > 0)
+                {
+                    for (int m = 0; m < dragged.Length; m++)
+                    {
+                        if (dragged[m] != null) found[i].Add(dragged[m]);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(levels[i].tilemapNameContains))
+                {
+                    byName = true;
+                }
+            }
+
+            if (byName)
+            {
+                Tilemap[] all = FindObjectsByType<Tilemap>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int m = 0; m < all.Length; m++)
+                {
+                    Tilemap tm = all[m];
+                    if (tm == null || tm.name.StartsWith("Fake Shadow Tilemap", StringComparison.Ordinal)) continue;
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        WorldLevel level = levels[i];
+                        if (level.tilemaps != null && level.tilemaps.Length > 0) continue;
+                        if (string.IsNullOrEmpty(level.tilemapNameContains)) continue;
+                        if (tm.name.IndexOf(level.tilemapNameContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                        found[i].Add(tm);
+                        break;   // a Tilemap belongs to ONE level: the lowest whose name fits
+                    }
+                }
+            }
+
+            mapsByLevel = new Tilemap[count][];
+            HasTilemaps = false;
+            string report = "";
+            for (int i = 0; i < count; i++)
+            {
+                mapsByLevel[i] = found[i].ToArray();
+                if (mapsByLevel[i].Length > 0) HasTilemaps = true;
+
+                report += "   " + i + " " + levels[i].name + ": " + mapsByLevel[i].Length + " Tilemap(s)";
+                if (mapsByLevel[i].Length > 0)
+                {
+                    report += " [";
+                    for (int m = 0; m < mapsByLevel[i].Length; m++) report += (m > 0 ? ", " : "") + mapsByLevel[i][m].name;
+                    report += "]";
+                }
+                report += "\n";
+            }
+
+            if (HasTilemaps)
+            {
+                Debug.Log("TopDownLevelWorld: levels read from Tilemaps (lowest first):\n" + report, this);
+            }
+            else
+            {
+                Debug.LogWarning("TopDownLevelWorld: no level has a Tilemap, so nothing knows which level a thing is standing on. " +
+                                 "Type part of each Tilemap's name in \"Tilemap Name Contains\" on every level (for example Background / Middle / Top), " +
+                                 "or drag the Tilemaps in.\n" + report, this);
             }
         }
 
