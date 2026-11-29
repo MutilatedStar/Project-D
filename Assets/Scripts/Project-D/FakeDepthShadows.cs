@@ -26,7 +26,7 @@ using Cainos.PixelArtTopDown_Basic;
 /// SET UP
 ///   1. Put this on an empty object (for example "Fake Depth Shadows"). Keep it at scale 1, at the world origin.
 ///   2. Press Play. Everything that is not on a height-0 layer now has a shadow. Drag Angle and Length until it looks right.
-///   3. Tilemap heights are set BY NAME in "Tilemap Heights": Background = 0 (the ground, no shadow), Middle = 1, Top = 2. Change the
+///   3. Tilemap heights are set BY NAME in "Tilemap Heights": Background = 0 (the ground, no shadow), Middleground = 1, Foreground = 2. Change the
 ///      names to match yours. Tilemaps that match no name fall back to "Layer Heights" (by Sorting Layer), then to Default Height.
 ///   4. If something should not throw a shadow, add part of its name to "Ignore Names" or put it on a physics layer in "Ignore Physics Layers".
 ///
@@ -68,7 +68,7 @@ public class FakeDepthShadows : MonoBehaviour
     [Serializable]
     public class TilemapHeight
     {
-        [Tooltip("Any Tilemap whose NAME contains this (capitals do not matter), e.g. Background, Middle, Top.")]
+        [Tooltip("Any Tilemap whose NAME contains this (capitals do not matter), e.g. Background, Middleground, Foreground.")]
         public string nameContains;
         [Tooltip("How tall that Tilemap stands: 0 = no shadow (the ground), 1 = normal, 2 = its shadow lands twice as far away.")]
         [Min(0f)] public float height = 1f;
@@ -83,16 +83,18 @@ public class FakeDepthShadows : MonoBehaviour
     [SerializeField, Min(0f)] private float length = 0.25f;
     [Tooltip("Black with a see-through alpha looks best.")]
     [SerializeField] private Color shadowColor = new Color(0f, 0f, 0f, 0.35f);
+    [Tooltip("The color of TILE shadows (only used when Include Tilemaps is ticked). Sprites use Shadow Color.")]
+    [SerializeField] private Color tileShadowColor = new Color(0f, 0f, 0f, 0.65f);
 
     [Header("What throws a shadow")]
-    [SerializeField] private bool includeTilemaps = true;
+    [SerializeField] private bool includeTilemaps = false;
     [SerializeField] private bool includeSprites = true;
     [Tooltip("BY TILEMAP NAME, checked first. The first entry whose name is found in a Tilemap's name sets that Tilemap's height. Lowest ground = 0.")]
     [SerializeField] private TilemapHeight[] tilemapHeights =
     {
         new TilemapHeight { nameContains = "Background", height = 0f },
-        new TilemapHeight { nameContains = "Middle", height = 1f },
-        new TilemapHeight { nameContains = "Top", height = 2f }
+        new TilemapHeight { nameContains = "Middleground", height = 1f },
+        new TilemapHeight { nameContains = "Foreground", height = 2f }
     };
     [Tooltip("Height of each Sorting Layer, one for its Tilemaps and one for its sprites. A Tilemap height of 0 = that layer's tiles throw no shadow (use it for the lowest, ground layer).")]
     [SerializeField] private LayerHeight[] layerHeights = new LayerHeight[0];
@@ -110,6 +112,16 @@ public class FakeDepthShadows : MonoBehaviour
     [Header("Draw order")]
     [Tooltip("Added to the Order In Layer of the thing the shadow belongs to. -1 = just under it.")]
     [SerializeField] private int shadowOrderOffset = -1;
+
+    [Header("Sprite shadows")]
+    [Tooltip("ON: a sprite's shadow starts at its feet and stretches along the angle. OFF: a shifted copy (looks like it floats).")]
+    [SerializeField] private bool anchorAtFeet = true;
+    [Tooltip("Shadow length compared with the sprite's own height. 0.6 = a bit more than half.")]
+    [SerializeField, Range(0.1f, 2f)] private float stretch = 0.6f;
+    [Tooltip("Stops the shadow collapsing into a line when the angle is near 0 or 180.")]
+    [SerializeField, Range(0.05f, 0.6f)] private float minThickness = 0.25f;
+    [Tooltip("Raise this (world units) if shadows start below the feet because the sprite has empty pixels at the bottom.")]
+    [SerializeField] private float feetOffset = 0f;
 
     [Header("Jumping")]
     [Tooltip("How much further a jumping player's shadow slides for every world unit of jump height. 0 = it stays put.")]
@@ -151,7 +163,8 @@ public class FakeDepthShadows : MonoBehaviour
         public SpriteRenderer source;
         public SpriteRenderer layerSource;   // where the sorting comes from (the body, for a jump copy)
         public SpriteRenderer shadow;
-        public Transform shadowT;
+        public Transform shadowT;   // the pivot: places and stretches the shadow
+        public Transform childT;    // holds the shadow's SpriteRenderer
         public TopDownJump jump;
         public SortingGroup group;   // the outermost SortingGroup the thing is inside (it decides the real draw order), or null
         public bool isJumpCopy;
@@ -187,11 +200,19 @@ public class FakeDepthShadows : MonoBehaviour
     private readonly List<UnityEngine.Object> madeAssets = new List<UnityEngine.Object>();
     private float nextScan;
     private bool loggedStart;
+    private readonly Dictionary<TopDownJump, SpriteEntry> playerCaster = new Dictionary<TopDownJump, SpriteEntry>();
 
     // ------------------------------------------------------------ lifecycle
 
     private void OnEnable()
     {
+        if (Current != null && Current != this)
+        {
+            Debug.LogWarning("FakeDepthShadows on '" + name + "' was switched off because '" + Current.name +
+                             "' is already running. Keep only one, or every sprite gets two shadows.", this);
+            enabled = false;
+            return;
+        }
         Current = this;
         Tilemap.tilemapTileChanged += OnTileChanged;
         nextScan = 0f;
@@ -300,7 +321,7 @@ public class FakeDepthShadows : MonoBehaviour
         return tileHeights.TryGetValue(sortingLayerId, out h) ? h : defaultHeight;
     }
 
-    // A Tilemap's height: its name first (Background / Middle / Top), then its Sorting Layer.
+    // A Tilemap's height: its name first (Background / Middleground / Foreground), then its Sorting Layer.
     private float TileHeightFor(Tilemap tm, int sortingLayerId)
     {
         if (tilemapHeights != null)
@@ -420,7 +441,7 @@ public class FakeDepthShadows : MonoBehaviour
                 if (!IsAllowed(r.gameObject)) continue;
 
                 // The jump copy of a player (TopDownJump) is drawn raised; its shadow belongs on the ground, on the body's layer.
-                TopDownJump jump = r.GetComponentInParent<TopDownJump>();
+                TopDownJump jump = r.GetComponentInParent<TopDownJump>(true);
                 bool jumpCopy = jump != null && r.name == "JumpSprite";
                 SpriteRenderer layerSource = r;
                 if (jumpCopy)
@@ -471,7 +492,12 @@ public class FakeDepthShadows : MonoBehaviour
         go.layer = source.gameObject.layer;
         go.transform.SetParent(transform, false);
 
-        SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+        // A second object inside the first: a turned child under an unevenly scaled parent is what lets a shadow be slanted.
+        GameObject child = new GameObject("Fake Shadow Sprite");
+        child.layer = go.layer;
+        child.transform.SetParent(go.transform, false);
+
+        SpriteRenderer sr = child.AddComponent<SpriteRenderer>();
         sr.enabled = false;
         Ignore(sr);
 
@@ -481,6 +507,7 @@ public class FakeDepthShadows : MonoBehaviour
             layerSource = layerSource,
             shadow = sr,
             shadowT = go.transform,
+            childT = child.transform,
             jump = jump,
             group = group,
             isJumpCopy = jumpCopy,
@@ -493,6 +520,7 @@ public class FakeDepthShadows : MonoBehaviour
     private void SyncSprites()
     {
         Vector2 dir = Direction;
+        PickPlayerCasters();
 
         for (int i = spriteEntries.Count - 1; i >= 0; i--)
         {
@@ -505,7 +533,9 @@ public class FakeDepthShadows : MonoBehaviour
                 continue;
             }
 
-            bool visible = s.enabled && s.gameObject.activeInHierarchy && s.sprite != null && s.color.a > 0.01f;
+            bool visible = IsShowing(s);
+            SpriteEntry caster;
+            if (visible && e.jump != null) visible = playerCaster.TryGetValue(e.jump, out caster) && caster == e;
             if (!visible)
             {
                 if (e.shadow.enabled) e.shadow.enabled = false;
@@ -516,12 +546,6 @@ public class FakeDepthShadows : MonoBehaviour
             Transform st = s.transform;
 
             Vector3 basePos = st.position - new Vector3(0f, lift, 0f);
-            float reach = length * (e.height + lift * jumpShadowSpread);
-            Vector3 pos = basePos + new Vector3(dir.x * reach, dir.y * reach, ZBias);
-
-            e.shadowT.SetPositionAndRotation(pos, st.rotation);
-            e.shadowT.localScale = st.lossyScale;
-
             SpriteRenderer sr = e.shadow;
             sr.sprite = s.sprite;
             sr.flipX = s.flipX;
@@ -530,6 +554,20 @@ public class FakeDepthShadows : MonoBehaviour
             {
                 sr.drawMode = s.drawMode;
                 sr.size = s.size;
+            }
+
+            if (anchorAtFeet)
+            {
+                PlaceAtFeet(e, s, basePos, lift, dir);
+            }
+            else
+            {
+                float reach = length * (e.height + lift * jumpShadowSpread);
+                Vector3 pos = basePos + new Vector3(dir.x * reach, dir.y * reach, ZBias);
+
+                e.shadowT.SetPositionAndRotation(pos, st.rotation);
+                e.shadowT.localScale = st.lossyScale;
+                e.childT.localRotation = Quaternion.identity;
             }
 
             SpriteRenderer sorter = e.layerSource != null ? e.layerSource : s;
@@ -560,11 +598,77 @@ public class FakeDepthShadows : MonoBehaviour
         }
     }
 
+    private static bool IsShowing(SpriteRenderer s)
+    {
+        return s != null && s.enabled && s.gameObject.activeInHierarchy && s.sprite != null && s.color.a > 0.01f;
+    }
+
+    // A player can be made of several sprites. Only ONE of them throws the shadow: the jump copy while it shows,
+    // otherwise the body, otherwise the biggest sprite showing. Sprites with "shadow" in their name never do.
+    private void PickPlayerCasters()
+    {
+        playerCaster.Clear();
+        for (int i = 0; i < spriteEntries.Count; i++)
+        {
+            SpriteEntry e = spriteEntries[i];
+            if (e.jump == null || !IsShowing(e.source)) continue;
+            if (e.source.name.IndexOf("shadow", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+
+            SpriteEntry best;
+            if (!playerCaster.TryGetValue(e.jump, out best) || CasterScore(e) > CasterScore(best)) playerCaster[e.jump] = e;
+        }
+    }
+
+    private static float CasterScore(SpriteEntry e)
+    {
+        if (e.isJumpCopy) return float.MaxValue;
+        if (e.source.gameObject == e.jump.gameObject) return float.MaxValue * 0.5f;
+        Vector3 size = e.source.bounds.size;
+        return size.x * size.y;
+    }
+
+    // Lays the sprite down on the ground: the feet stay where they are and every higher point slides along the angle.
+    private void PlaceAtFeet(SpriteEntry e, SpriteRenderer s, Vector3 basePos, float lift, Vector2 dir)
+    {
+        Transform st = s.transform;
+        float feetY = s.bounds.min.y - lift + feetOffset;
+
+        float slant = dir.x * stretch * e.height;     // sideways movement per unit of height
+        float rise = dir.y * stretch * e.height;      // up or down movement per unit of height
+        if (Mathf.Abs(rise) < minThickness) rise = rise > 0.0001f ? minThickness : -minThickness;
+
+        // The sprite's own rotation and scale...
+        float turn = st.eulerAngles.z * Mathf.Deg2Rad;
+        Vector3 scale = st.lossyScale;
+        float a = Mathf.Cos(turn) * scale.x, b = -Mathf.Sin(turn) * scale.y;
+        float c = Mathf.Sin(turn) * scale.x, d = Mathf.Cos(turn) * scale.y;
+
+        // ...followed by the slant.
+        float m00 = a + slant * c, m01 = b + slant * d;
+        float m10 = rise * c, m11 = rise * d;
+
+        // Split that into turn, scale, turn, which two Transforms can show.
+        float ee = (m00 + m11) * 0.5f, f = (m00 - m11) * 0.5f;
+        float g = (m10 + m01) * 0.5f, h = (m10 - m01) * 0.5f;
+        float q = Mathf.Sqrt(ee * ee + h * h), r = Mathf.Sqrt(f * f + g * g);
+        float a1 = Mathf.Atan2(g, f), a2 = Mathf.Atan2(h, ee);
+
+        float above = basePos.y - feetY;
+        float jumpSlide = length * lift * jumpShadowSpread;
+        Vector3 pos = new Vector3(basePos.x + slant * above + dir.x * jumpSlide,
+                                  feetY + rise * above + dir.y * jumpSlide,
+                                  basePos.z + ZBias);
+
+        e.shadowT.SetPositionAndRotation(pos, Quaternion.Euler(0f, 0f, (a2 + a1) * 0.5f * Mathf.Rad2Deg));
+        e.shadowT.localScale = new Vector3(q + r, q - r, 1f);
+        e.childT.localRotation = Quaternion.Euler(0f, 0f, (a2 - a1) * 0.5f * Mathf.Rad2Deg);
+    }
+
     private void RemoveSpriteAt(int index)
     {
         SpriteEntry e = spriteEntries[index];
         if (e.source != null) spriteSources.Remove(e.source);
-        if (e.shadow != null) Destroy(e.shadow.gameObject);
+        if (e.shadowT != null) Destroy(e.shadowT.gameObject);
         spriteEntries.RemoveAt(index);
         spriteSources.RemoveWhere(r => r == null);
     }
@@ -579,7 +683,7 @@ public class FakeDepthShadows : MonoBehaviour
 
         Tilemap clone = go.AddComponent<Tilemap>();
         clone.tileAnchor = source.tileAnchor;
-        clone.color = shadowColor;
+        clone.color = tileShadowColor;
 
         TilemapRenderer cr = go.AddComponent<TilemapRenderer>();
         cr.mode = sourceRenderer.mode;
@@ -631,7 +735,7 @@ public class FakeDepthShadows : MonoBehaviour
 
             e.cloneRenderer.sortingLayerID = layerId;
             e.cloneRenderer.sortingOrder = order;
-            Color tint = debugBrightShadows ? new Color(1f, 0f, 1f, 0.8f) : shadowColor;
+            Color tint = debugBrightShadows ? new Color(1f, 0f, 1f, 0.8f) : tileShadowColor;
             if (e.clone.color != tint) e.clone.color = tint;
 
             if (e.fillDirty && Time.unscaledTime >= e.nextFill)
@@ -761,7 +865,7 @@ public class FakeDepthShadows : MonoBehaviour
     {
         for (int i = 0; i < spriteEntries.Count; i++)
         {
-            if (spriteEntries[i].shadow != null) Destroy(spriteEntries[i].shadow.gameObject);
+            if (spriteEntries[i].shadowT != null) Destroy(spriteEntries[i].shadowT.gameObject);
         }
         spriteEntries.Clear();
         spriteSources.Clear();

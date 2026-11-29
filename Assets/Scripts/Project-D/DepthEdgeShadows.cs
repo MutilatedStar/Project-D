@@ -19,9 +19,9 @@ using UnityEngine.Tilemaps;
 ///
 /// SET UP
 ///   1. Put this on an empty object (for example "Depth Shadows"). Keep that object at scale 1.
-///   2. Nothing to fill in if your Tilemaps are named Background, Middle and Top: they are found by name (see "Level Names", lowest first).
+///   2. Nothing to fill in if your Tilemaps are named Background, Middleground and Foreground: they are found by name (see "Level Names", lowest first).
 ///      Otherwise drag the Tilemaps of each level into "Levels", lowest first. You need at least two levels.
-///   3. Press Play. Tune Shadow Length, Colour and Falloff. Resolution 4 gives pixel steps of a quarter tile.
+///   3. Press Play. Tune Shadow Length, Edge Shadow Color and Edge Falloff. Resolution 4 gives pixel steps of a quarter tile.
 ///   4. If the shadow hides under the floor or over your props, change Sorting Order Offset (it is drawn on the lower level's
 ///      Sorting Layer, above that level's Tilemaps).
 /// </summary>
@@ -40,8 +40,8 @@ public class DepthEdgeShadows : MonoBehaviour
     [Header("Levels (lowest first)")]
     [Tooltip("OPTIONAL. Drag Tilemaps in by hand. Leave EMPTY to find them by name using Level Names below.")]
     [SerializeField] private HeightLevel[] levels = new HeightLevel[0];
-    [Tooltip("Used when Levels is empty: every Tilemap whose NAME contains one of these is that level. Lowest first, so Background is the floor, Middle stands above it and Top above that.")]
-    [SerializeField] private string[] levelNames = { "Background", "Middle", "Top" };
+    [Tooltip("Used when Levels is empty: every Tilemap whose NAME contains one of these is that level. Lowest first, so Background is the floor, Middleground stands above it and Foreground above that.")]
+    [SerializeField] private string[] levelNames = { "Background", "Middleground", "Foreground" };
 
     [Header("Light")]
     [Tooltip("ON: use FakeDepthShadows' angle so both effects agree.")]
@@ -54,9 +54,9 @@ public class DepthEdgeShadows : MonoBehaviour
     [SerializeField, Min(0.05f)] private float shadowLength = 0.6f;
     [Tooltip("ON: a drop of two levels throws a shadow twice as long, three levels three times.")]
     [SerializeField] private bool longerForBiggerDrop = true;
-    [SerializeField] private Color shadowColor = new Color(0f, 0f, 0f, 0.45f);
+    [SerializeField] private Color edgeShadowColor = new Color(0f, 0f, 0f, 0.75f);
     [Tooltip("1 = the shadow fades evenly away from the wall. Higher = dark at the wall and a quick fade.")]
-    [SerializeField, Range(0.5f, 4f)] private float falloff = 1.5f;
+    [SerializeField, Range(0.5f, 4f)] private float edgeFalloff = 0.8f;
     [Tooltip("Pieces per tile, each way. 4 = quarter-tile steps (suits pixel art), 8 = smoother.")]
     [SerializeField, Range(1, 8)] private int resolution = 4;
 
@@ -111,7 +111,7 @@ public class DepthEdgeShadows : MonoBehaviour
         if (float.IsNaN(builtAngle) || Mathf.Abs(Mathf.DeltaAngle(a, builtAngle)) > 0.05f) dirty = true;
         if (respectLightRays && TopDownLightRay.Version != lightVersion) dirty = true;
 
-        float sig = shadowLength * 3.1f + shadowColor.a * 5.3f + falloff * 7.1f + resolution * 11f + sortingOrderOffset * 13f +
+        float sig = shadowLength * 3.1f + edgeShadowColor.a * 5.3f + edgeFalloff * 7.1f + resolution * 11f + sortingOrderOffset * 13f +
                     (longerForBiggerDrop ? 17f : 0f) + (respectLightRays ? 19f : 0f);
         if (!Mathf.Approximately(sig, settingsSig))
         {
@@ -240,6 +240,7 @@ public class DepthEdgeShadows : MonoBehaviour
         {
             int maxGap = longerForBiggerDrop ? (n - 1 - i) : 1;
             float maxReach = shadowLength * maxGap;
+            int ring = Mathf.CeilToInt(maxReach / cellMin) + 1;   // how many tiles away a caster can be
 
             List<Vector3> verts = new List<Vector3>();
             List<Color32> cols = new List<Color32>();
@@ -255,10 +256,9 @@ public class DepthEdgeShadows : MonoBehaviour
                 if (top[cell] != i) continue;   // something higher is on this tile: it hides the shadow anyway
 
                 Vector3 min = grid.CellToWorld(cell);
-                Vector3 centre = min + (ex + ey) * 0.5f;
 
-                // Quick reject: nothing higher anywhere near this tile on the light side.
-                if (!AnyHigher(top, grid, centre, toLight, maxReach + cellMin * 1.5f, cellMin * 0.5f, i)) continue;
+                // Quick reject: nothing higher anywhere near this tile. Every neighbour is checked, so corners and wall ends work at any angle.
+                if (!AnyHigherNear(top, cell, ring, i)) continue;
 
                 for (int sy = 0; sy < res; sy++)
                 {
@@ -271,11 +271,11 @@ public class DepthEdgeShadows : MonoBehaviour
                         float strength = ShadowAt(top, grid, p, toLight, step, maxReach, i);
                         if (strength <= 0f) continue;
 
-                        float alpha = shadowColor.a * strength;
+                        float alpha = edgeShadowColor.a * strength;
                         if (respectLightRays) alpha *= 1f - TopDownLightRay.LightAt(p);
                         if (alpha < 0.004f) continue;
 
-                        Color32 col = debugBrightShadows ? new Color(1f, 0f, 1f, 0.8f) : new Color(shadowColor.r, shadowColor.g, shadowColor.b, alpha);
+                        Color32 col = debugBrightShadows ? new Color(1f, 0f, 1f, 0.8f) : new Color(edgeShadowColor.r, edgeShadowColor.g, edgeShadowColor.b, alpha);
                         totalQuads++;
                         int baseIndex = verts.Count;
                         verts.Add(mt.InverseTransformPoint(min + ex * fx0 + ey * fy0));
@@ -363,20 +363,21 @@ public class DepthEdgeShadows : MonoBehaviour
             if (d > allowed) continue;
 
             float t = d / allowed;
-            float s = Mathf.Pow(1f - t, falloff);
+            float s = Mathf.Pow(1f - t, edgeFalloff);
             if (s > best) best = s;
         }
         return best;
     }
 
-    private static bool AnyHigher(Dictionary<Vector3Int, int> top, Grid grid, Vector3 from, Vector3 toLight, float reach, float step, int myLevel)
+    private static bool AnyHigherNear(Dictionary<Vector3Int, int> top, Vector3Int cell, int ring, int myLevel)
     {
-        for (float d = 0f; d <= reach; d += step)
+        for (int y = -ring; y <= ring; y++)
         {
-            Vector3Int c = grid.WorldToCell(from + toLight * d);
-            c.z = 0;
-            int lvl;
-            if (top.TryGetValue(c, out lvl) && lvl > myLevel) return true;
+            for (int x = -ring; x <= ring; x++)
+            {
+                int lvl;
+                if (top.TryGetValue(cell + new Vector3Int(x, y, 0), out lvl) && lvl > myLevel) return true;
+            }
         }
         return false;
     }
