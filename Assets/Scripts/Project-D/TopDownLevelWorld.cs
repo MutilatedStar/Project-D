@@ -115,9 +115,10 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("A landing that is blocked (the spot below is inside something solid) waits this long, then comes down anyway.")]
         [Min(0.1f)] public float blockedLandingSeconds = 1f;
 
-        [Tooltip("How high above the ground (world units, per level fallen) the sprite is drawn at the start of a fall, so the fall is SEEN: " +
-                 "the sprite drops down onto its shadow. Only used while falling, and only when Height Per Level is 0 (otherwise the levels' own height is used). 0 = no drop to see.")]
-        [Min(0f)] public float fallDrawHeight = 0.5f;
+        [Tooltip("How far DOWN the screen (world units, per level fallen) the player slides while it falls off a ledge, so the fall is SEEN: the cliff face is " +
+                 "passed on the way down. Only a fall by walking off an edge slides (not one after a jump, which has its own arc, and not a drop zone). " +
+                 "It only slides when the spot below is free and lower ground. 0 = the fall only changes layers.")]
+        [Min(0f)] public float fallDropDistance = 0.5f;
 
         [Tooltip("Show a shadow on the level the thing will land on while it falls.")]
         public bool showShadow = true;
@@ -283,7 +284,7 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("A thing only touches the edge of the level it is on and the edge of the level ABOVE it. The level below is ignored completely. " +
                  "OFF (normal): its own level's edge is ignored, so it can walk off the edge and fall one level; only the edge of the level ABOVE stops it. " +
                  "ON: its own level's edge stops it as well (a ledge it has to jump off, or drop through a drop zone).")]
-        [SerializeField] private bool ownLevelEdgesBlock = false;
+        [SerializeField] private bool ledgeStopsWalkingOff = false;
 
         [Header("Drawing the player")]
         [Tooltip("ON: the player is drawn ABOVE every level's Tilemap (it keeps the sorting layer it started on) whichever level it stands on. " +
@@ -475,7 +476,7 @@ namespace Cainos.PixelArtTopDown_Basic
         public bool HasTilemaps { get; private set; }
 
         /// <summary>A thing's own level edge stops it (see Own Level Edges Block).</summary>
-        public bool OwnLevelEdgesBlock { get { return ownLevelEdgesBlock; } }
+        public bool OwnLevelEdgesBlock { get { return ledgeStopsWalkingOff; } }
 
         /// <summary>The player is drawn above every level's Tilemap, whichever level it stands on.</summary>
         public bool PlayerAboveAllLevels { get { return playerAboveAllLevels; } }
@@ -585,7 +586,7 @@ namespace Cainos.PixelArtTopDown_Basic
         {
             if (colliderLevel < 0) return true;
             if (inAir) return false;
-            if (colliderLevel == bodyLevel) return ownLevelEdgesBlock;
+            if (colliderLevel == bodyLevel) return ledgeStopsWalkingOff;
             return colliderLevel == bodyLevel + 1;
         }
 

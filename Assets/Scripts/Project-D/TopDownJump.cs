@@ -259,7 +259,7 @@ namespace Cainos.PixelArtTopDown_Basic
                 level = Mathf.Clamp(level, 0, appliedLevel);
                 if (level >= appliedLevel) return false;
 
-                if (fallEnabled) BeginTileFall(level, true);
+                if (fallEnabled) BeginTileFall(level, true, false);
                 else ApplyLevel(level);
                 return true;
             }
@@ -324,15 +324,18 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("Writes a Console line every time the level, or what is under the player, changes. Switch it off when everything works.")]
         [SerializeField] private bool logLevels = true;
         private int loggedCentre = -9, loggedBody = -9, loggedLevel = -9;
-        private float higherGroundFor;
-        private const float HigherGroundDelay = 0.1f;   // seconds the whole body must be over higher ground before the level is corrected
+        private Vector2 lastGroundPosition;     // where the body last was with nothing higher under it (the cliff puts it back there)
+        private bool hasLastGroundPosition;
+        private float cliffLogAt = -10f;
+        private const float TeleportDistance = 1.5f;   // a move this long in ONE frame is a door or a spawn, not a walk
 
         // The visible drop of a fall (tile mode).
-        private float fallDrawHeight = 0.5f;
-        private float fallElapsed;
+        private float fallDropDistance = 0.5f;
+        private bool fallDrops;                 // this fall slides the player down the screen (a walk off an edge)
+        private float fallDropDone;
+        private readonly RaycastHit2D[] dropHits = new RaycastHit2D[8];
         private Collider2D lastBlocker;
         private bool blockedLogged;
-        private const float FallLiftInSeconds = 0.07f;   // the sprite rises to its fall height this fast, so it does not pop
 
         // Tile mode: which levels' edges the body touches. Re-applied when the level or the air/ground state changes (and now and then).
         private int colliderLevelApplied = -2;
@@ -801,6 +804,12 @@ namespace Cainos.PixelArtTopDown_Basic
             // While falling, FallStep sets the lift itself.
             if (!falling) visualBase = Mathf.MoveTowards(visualBase, (tileMode ? appliedLevel : supports.Count) * heightPerLevel, LevelLiftSpeed * dt);
 
+            if (tileMode && (airborne || falling))
+            {
+                lastGroundPosition = rb.position;
+                hasLastGroundPosition = true;
+            }
+
             RefreshLevelColliders(dt, false);
         }
 
@@ -1076,7 +1085,8 @@ namespace Cainos.PixelArtTopDown_Basic
 
             // Landing LOWER than the level the jump started from: the way down is a fall (StartFall runs when the jump has ended).
             int standing = tileMode ? destination : supports.Count;
-            if (fallEnabled && standing < appliedLevel)
+            // In tile mode a jump down simply lands on the lower level: the jump's own arc was the fall (a second fall after it made the player stutter in the air).
+            if (fallEnabled && !tileMode && standing < appliedLevel)
             {
                 fallAfterLanding = true;
                 pendingLanding = standing;
@@ -1232,7 +1242,7 @@ namespace Cainos.PixelArtTopDown_Basic
             if (tileMode)
             {
                 int landing = Mathf.Clamp(pendingLanding, 0, appliedLevel);
-                if (landing < appliedLevel) BeginTileFall(landing, false);
+                if (landing < appliedLevel) BeginTileFall(landing, false, false);   // a jump already moved the player: no extra slide
                 return;
             }
 
@@ -1412,7 +1422,7 @@ namespace Cainos.PixelArtTopDown_Basic
             blockedLandingSeconds = Mathf.Max(0.1f, cfg.blockedLandingSeconds);
             fallWhenUnsupported = cfg.fallWhenUnsupported;
             unsupportedDelay = Mathf.Max(0f, cfg.unsupportedDelay);
-            fallDrawHeight = Mathf.Max(0f, cfg.fallDrawHeight);
+            fallDropDistance = Mathf.Max(0f, cfg.fallDropDistance);
             sortAboveAll = world.PlayerAboveAllLevels;
             fallFollowsLevels = world.FallFollowsLevels;
 
@@ -1519,32 +1529,53 @@ namespace Cainos.PixelArtTopDown_Basic
                     ApplyLevel(here);
                     visualBase = here * heightPerLevel;
                 }
+                lastGroundPosition = rb.position;
+                hasLastGroundPosition = true;
                 unsupportedFor = 0f;
                 return;
             }
 
-            // The whole body is over HIGHER ground than the level it thinks it is on (it was put there by a door, a spawn or a teleport, or it started
-            // on the wrong level). Walking up needs a jump, so this cannot happen by walking: the level is simply wrong, and a wrong level makes the
-            // edges block the wrong side. Correct it.
-            int lowest = world.LowestHeightUnder(BodyBounds);
-            if (lowest > appliedLevel)
+            // THE CLIFF. Higher ground can only be reached by a JUMP. If walking has put any part of the body over tiles of a higher level, the
+            // body is put back (sliding along the cliff when it can move along it). This does not depend on the layer collision matrix, so it holds
+            // whichever layers collide. A move longer than a few steps in one frame is a door or a spawn: that is not walking, and the level is
+            // read from the tiles instead.
+            Vector2 here2 = rb.position;
+            if (world.HeightUnder(BodyBounds) > appliedLevel)
             {
-                higherGroundFor += dt;
-                if (higherGroundFor >= HigherGroundDelay)
+                bool walked = hasLastGroundPosition && (here2 - lastGroundPosition).sqrMagnitude < TeleportDistance * TeleportDistance;
+                if (walked)
                 {
-                    higherGroundFor = 0f;
-                    if (logLevels)
+                    Vector2 slideX = new Vector2(here2.x, lastGroundPosition.y);
+                    Vector2 slideY = new Vector2(lastGroundPosition.x, here2.y);
+                    Vector2 putBack = lastGroundPosition;
+                    if (BodyFreeAt(slideX, here2)) putBack = slideX;
+                    else if (BodyFreeAt(slideY, here2)) putBack = slideY;
+
+                    rb.position = putBack;
+                    unsupportedFor = 0f;
+
+                    if (logLevels && Time.time - cliffLogAt > 2f)
                     {
-                        Debug.Log("TopDownJump '" + name + "': the whole body is over level " + lowest + " tiles but the level was " + appliedLevel +
-                                  ". Level corrected to " + lowest + ".", this);
+                        cliffLogAt = Time.time;
+                        Debug.Log("TopDownJump '" + name + "': the body walked into higher ground (level " + world.HeightUnder(BodyBounds) +
+                                  " tiles, it is on level " + appliedLevel + "). Walking up is not allowed, only a jump: put back.", this);
                     }
-                    ApplyLevel(lowest);
+                    return;
+                }
+
+                int lowest = world.LowestHeightUnder(BodyBounds);
+                if (lowest > appliedLevel)
+                {
+                    ApplyLevel(lowest);   // put there by a door or a spawn, wholly on higher ground
                     visualBase = lowest * heightPerLevel;
                 }
+                lastGroundPosition = here2;
+                hasLastGroundPosition = true;
                 unsupportedFor = 0f;
                 return;
             }
-            higherGroundFor = 0f;
+            lastGroundPosition = here2;
+            hasLastGroundPosition = true;
 
             if (appliedLevel <= 0 || !fallWhenUnsupported)
             {
@@ -1578,11 +1609,19 @@ namespace Cainos.PixelArtTopDown_Basic
             if (unsupportedFor < unsupportedDelay) return;
 
             unsupportedFor = 0f;
-            if (fallEnabled) BeginTileFall(standing, false);
+            if (fallEnabled) BeginTileFall(standing, false, true);
             else ApplyLevel(standing);
         }
 
-        private void BeginTileFall(int landing, bool forced)
+        // Would the body, moved to this position, be clear of higher ground?
+        private bool BodyFreeAt(Vector2 candidate, Vector2 current)
+        {
+            Bounds moved = BodyBounds;
+            moved.center += (Vector3)(candidate - current);
+            return world.HeightUnder(moved) <= appliedLevel;
+        }
+
+        private void BeginTileFall(int landing, bool forced, bool slides)
         {
             falling = true;
             fallFromLevel = appliedLevel;
@@ -1591,9 +1630,10 @@ namespace Cainos.PixelArtTopDown_Basic
             fallSpeed = 0f;
             blockedFor = 0f;
             unsupportedFor = 0f;
-            fallHigh = 1f;
+            fallHigh = 0f;
             fallShadowLift = landing * heightPerLevel;
-            fallElapsed = 0f;
+            fallDrops = slides && fallDropDistance > 0f;
+            fallDropDone = 0f;
             blockedLogged = false;
             SetSortingLayer(DesiredSorting(appliedLevel));   // during the fall the layers are those of the level it passes
 
@@ -1642,17 +1682,50 @@ namespace Cainos.PixelArtTopDown_Basic
                 ApplyLevel(next);
             }
 
-            // What is SEEN: the sprite is drawn up to "Fall Draw Height" per level above its shadow and drops onto it with gravity. When the levels
-            // have a Height Per Level of their own, that height is used and the drop simply follows the levels.
-            fallElapsed += dt;
-            float levelsLeft = Mathf.Max(0f, (fallFromLevel - landing) - fallDepth);
-            float drawHeight = heightPerLevel > 0f ? heightPerLevel : fallDrawHeight;
-            float rise = heightPerLevel > 0f ? 1f : Mathf.Clamp01(fallElapsed / FallLiftInSeconds);
-            visualBase = landing * heightPerLevel + levelsLeft * drawHeight * rise;
+            // What is SEEN. The sprite is never lifted up and dropped (that looked like a hop): it SLIDES down the screen by "Fall Drop Distance" per
+            // level, speeding up like a fall, and its layers change as it passes the levels. When the levels have a Height Per Level of their own,
+            // the sprite also follows that height down.
+            float levelsToFall = Mathf.Max(0.01f, fallFromLevel - landing);
+            if (fallDrops) SlideDown(fallDropDistance * levelsToFall * Mathf.Clamp01(fallDepth / levelsToFall), landing);
+
+            float levelsLeft = Mathf.Max(0f, levelsToFall - fallDepth);
+            visualBase = heightPerLevel > 0f ? (landing + levelsLeft) * heightPerLevel : 0f;
             fallShadowLift = landing * heightPerLevel;
-            fallHigh = Mathf.Clamp01(levelsLeft);
+            fallHigh = heightPerLevel > 0f ? Mathf.Clamp01(levelsLeft) : 0f;
 
             if (appliedLevel <= landing && fallDepth >= fallFromLevel - landing) EndFall();
+        }
+
+        // Moves the body down the screen until it has slid "wanted" in total. It only moves where the spot is lower ground (nothing at or above the
+        // level it lands on) and free of solid things; otherwise the fall carries on in place.
+        private void SlideDown(float wanted, int landing)
+        {
+            float step = wanted - fallDropDone;
+            if (step <= 0.0005f) return;
+
+            Bounds moved = BodyBounds;
+            moved.center += Vector3.down * step;
+            if (world.HeightUnder(moved) > landing)
+            {
+                fallDrops = false;   // there is higher ground below (a wall of the level it left, or another level): stay where it is
+                return;
+            }
+
+            ContactFilter2D filter = new ContactFilter2D();
+            filter.useTriggers = false;
+            filter.SetLayerMask(Physics2D.GetLayerCollisionMask(physicsByLevel[landing]));
+            int hits = rb.Cast(Vector2.down, filter, dropHits, step);
+            for (int i = 0; i < hits; i++)
+            {
+                Collider2D c = dropHits[i].collider;
+                if (c == null || c.transform.IsChildOf(transform)) continue;
+                if (world.LevelOfTilemap(c) >= 0) continue;   // the edges of the levels are not touched in the air
+                fallDrops = false;                           // a wall or a prop in the way: no slide
+                return;
+            }
+
+            rb.position += Vector2.down * step;
+            fallDropDone += step;
         }
 
         // ------------------------------------------------------------ drawing

@@ -47935,9 +47935,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 5628018141983903104, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1039362091}
-    - targetCorrespondingSourceObject: {fileID: 5628018141983903104, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1039362090}
   m_SourcePrefab: {fileID: 100100000, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
 --- !u!1 &1039362042 stripped
 GameObject:
@@ -49296,6 +49293,7 @@ MonoBehaviour:
   scanRadius: 1.25
   blockedLandingSeconds: 1
   logKeysAtStart: 1
+  logLevels: 1
 --- !u!114 &1039362088
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -49364,130 +49362,6 @@ MonoBehaviour:
   soundSource: {fileID: 0}
   fallClip: {fileID: 0}
   landClip: {fileID: 0}
---- !u!114 &1039362090
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1039362042}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 67ea1ad95ad09424c82971db0e81f374, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Cainos.PixelArtTopDown_Basic.TopDownLevelWorld
-  mode: 0
-  includeKinematicBodies: 1
-  rescanSeconds: 1
-  rules:
-  - name: Players
-    enabled: 1
-    falls: 1
-    tags: []
-    physicsLayers:
-      serializedVersion: 2
-      m_Bits: 0
-    sortingLayers: []
-    scriptNames:
-    - TopDownJump
-    - TopDownCharacterController
-    useWorldSettings: 1
-    settings:
-      fallEnabled: 1
-      fallWhenUnsupported: 1
-      unsupportedDelay: 0.1
-      fallSecondsPerLevel: 0.2
-      fallDamage: 0
-      damagePerLevel: 5
-      safeFallLevels: 0
-      scaleDamageByDifficulty: 0
-      damageMessage: ApplyDamage
-      heightPerLevel: 0
-      blockedLandingSeconds: 1
-      showShadow: 1
-      fitShadowToSprite: 1
-      shadowSize: {x: 0.8, y: 0.4}
-      shadowOpacity: 0.35
-      shadowShrink: 0.6
-  - name: Foes
-    enabled: 1
-    falls: 1
-    tags: []
-    physicsLayers:
-      serializedVersion: 2
-      m_Bits: 0
-    sortingLayers: []
-    scriptNames:
-    - FoeController
-    useWorldSettings: 1
-    settings:
-      fallEnabled: 1
-      fallWhenUnsupported: 1
-      unsupportedDelay: 0.1
-      fallSecondsPerLevel: 0.2
-      fallDamage: 0
-      damagePerLevel: 5
-      safeFallLevels: 0
-      scaleDamageByDifficulty: 0
-      damageMessage: ApplyDamage
-      heightPerLevel: 0
-      blockedLandingSeconds: 1
-      showShadow: 1
-      fitShadowToSprite: 1
-      shadowSize: {x: 0.8, y: 0.4}
-      shadowOpacity: 0.35
-      shadowShrink: 0.6
-  levels:
-  - name: Ground
-    physicsLayer: Layer 1
-    sortingLayer: Layer 1
-    surface:
-      physicsLayers:
-        serializedVersion: 2
-        m_Bits: 0
-      sortingLayers: []
-    tilemaps: []
-    tilemapNameContains: Background
-  - name: Level 1
-    physicsLayer: Layer 2
-    sortingLayer: Layer 2
-    surface:
-      physicsLayers:
-        serializedVersion: 2
-        m_Bits: 0
-      sortingLayers: []
-    tilemaps: []
-    tilemapNameContains: Middle
-  - name: Level 2
-    physicsLayer: Layer 3
-    sortingLayer: Layer 3
-    surface:
-      physicsLayers:
-        serializedVersion: 2
-        m_Bits: 0
-      sortingLayers: []
-    tilemaps: []
-    tilemapNameContains: Top
-  edgeOnlyColliders: 1
-  ownLevelEdgesBlock: 1
-  defaults:
-    fallEnabled: 1
-    fallWhenUnsupported: 1
-    unsupportedDelay: 0.1
-    fallSecondsPerLevel: 0.2
-    fallDamage: 0
-    damagePerLevel: 5
-    safeFallLevels: 0
-    scaleDamageByDifficulty: 0
-    damageMessage: ApplyDamage
-    heightPerLevel: 0
-    blockedLandingSeconds: 1
-    showShadow: 1
-    fitShadowToSprite: 1
-    shadowSize: {x: 0.8, y: 0.4}
-    shadowOpacity: 0.35
-    shadowShrink: 0.6
-  logAdoptions: 0
 --- !u!114 &1039362091
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -53849,6 +53723,7 @@ MonoBehaviour:
       damageMessage: ApplyDamage
       heightPerLevel: 0
       blockedLandingSeconds: 1
+      fallDropDistance: 0.5
       showShadow: 1
       fitShadowToSprite: 1
       shadowSize: {x: 0.8, y: 0.4}
@@ -53877,6 +53752,7 @@ MonoBehaviour:
       damageMessage: ApplyDamage
       heightPerLevel: 0
       blockedLandingSeconds: 1
+      fallDropDistance: 0.5
       showShadow: 1
       fitShadowToSprite: 1
       shadowSize: {x: 0.8, y: 0.4}
@@ -53892,7 +53768,7 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: 
+    tilemapNameContains: Background
   - name: Level 1
     physicsLayer: Layer 2
     sortingLayer: Layer 2
@@ -53902,7 +53778,7 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: 
+    tilemapNameContains: Middleground
   - name: Level 2
     physicsLayer: Layer 3
     sortingLayer: Layer 3
@@ -53912,29 +53788,11 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: 
-  - name: Level 3
-    physicsLayer: Layer 4
-    sortingLayer: Layer 4
-    surface:
-      physicsLayers:
-        serializedVersion: 2
-        m_Bits: 0
-      sortingLayers: []
-    tilemaps: []
-    tilemapNameContains: 
-  - name: Level 4
-    physicsLayer: Layer 5
-    sortingLayer: Layer 5
-    surface:
-      physicsLayers:
-        serializedVersion: 2
-        m_Bits: 0
-      sortingLayers: []
-    tilemaps: []
-    tilemapNameContains: 
+    tilemapNameContains: Foreground
   edgeOnlyColliders: 1
-  ownLevelEdgesBlock: 1
+  ledgeStopsWalkingOff: 0
+  playerAboveAllLevels: 1
+  fallFollowsLevels: 1
   defaults:
     fallEnabled: 1
     fallWhenUnsupported: 1
@@ -53947,6 +53805,7 @@ MonoBehaviour:
     damageMessage: ApplyDamage
     heightPerLevel: 0
     blockedLandingSeconds: 1
+    fallDropDistance: 0.5
     showShadow: 1
     fitShadowToSprite: 1
     shadowSize: {x: 0.8, y: 0.4}
