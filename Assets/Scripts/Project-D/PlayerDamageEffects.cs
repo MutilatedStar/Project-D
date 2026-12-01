@@ -1,541 +1,588 @@
-using System.Collections.Generic;
+using System;
 using UnityEngine;
 using Ilumisoft.HealthSystem;
 
 /// <summary>
-/// A player that is running out of health looks like a machine running out of power. It reads the player's health (Health, CoopHealth,
-/// any HealthComponent) every frame, so it follows damage, healing, the drain and respawns without being told anything.
+/// DAMAGE EFFECTS for the player: smoke and sparks that get worse as health goes down, plus a burst of sparks when the player dies.
+/// Add it to the PLAYER (the object that has the health). Everything is built at runtime, so no prefabs, materials or textures are needed.
 ///
-///   80% or less   a few sparks leave the character.
-///   50% or less   the sparks get bigger and more frequent, and white smoke starts.
-///   30% or less   the smoke turns black and a lot of sparks come out.
-///   10% or less   the character dims in and out of black, like it has no power.
-///   0%            the character turns black, every effect stops, and (optional) the character falls over and stands still.
+/// THE STAGES (all editable in the Stages list; the percent is how much health the player has LEFT):
 ///
-/// SET UP: put it on the player prefab(s), next to PlayerGlow (Unity adds PlayerGlow for you if it is missing). Nothing else to wire up.
-/// The dimming and blackout are drawn by PlayerGlow, because it is the one script that writes the sprite's colour, so the tint, the
-/// gold invincibility pulse and this never fight over it.
+///     80%   white smoke
+///     50%   white smoke + sparks
+///     30%   more sparks, thicker GRAY smoke
+///     10%   thick BLACK smoke, lots of sparks
 ///
-/// EVERYTHING IS EDITABLE: each effect has its own tick box, the health levels above are settings, and every spark / smoke level has its
-/// own rate, size, speed, lifetime and colour. Change them while the game runs and the effects follow at once.
-/// The sparks and smoke are made in code (small square sparks, round smoke) so no art is needed. To use your own particle material,
-/// drag it into Particle Material.
+///   A stage is on while health is at or below its percent. When more than one fits, the lowest percent wins.
+///   Add, remove or reorder stages as you like. Set a rate to 0 to leave that part out of a stage.
+///
+/// DEATH: when the health runs out, a burst of sparks flies out of the player. It is a separate object that is not a child of the
+/// player, so it keeps playing even if your "blow up into bits" effect disables or destroys the player. It does not replace that effect, it plays with it.
+///
+/// TOGGLES (inspector, or from code): EffectsEnabled (everything), SmokeEnabled, SparksEnabled, DeathSparksEnabled.
+/// TESTING: tick Override Health while the game runs and drag Test Percent to watch every stage without taking damage.
+///
+/// Needs a HealthComponent (Health, or whatever the player uses) on this object or a parent. Leave Health empty to find it by itself.
 /// </summary>
 [DisallowMultipleComponent]
-[RequireComponent(typeof(PlayerGlow))]
+[AddComponentMenu("Health System/Player Damage Effects")]
 public class PlayerDamageEffects : MonoBehaviour
 {
-    // ------------------------------------------------------------ settings blocks
-
-    [System.Serializable]
-    public class SparkLevel
+    [Serializable]
+    public class DamageStage
     {
-        [Tooltip("Sparks per second.")]
-        [Min(0f)] public float perSecond = 1f;
-        [Tooltip("Smallest and biggest spark, in Unity units (0.03 is about one pixel on a 32-pixel sprite).")]
-        [Min(0.01f)] public float minSize = 0.05f;
-        [Min(0.01f)] public float maxSize = 0.07f;
-        [Tooltip("Slowest and fastest a spark flies away, in units per second.")]
-        [Min(0f)] public float minSpeed = 0.8f;
-        [Min(0f)] public float maxSpeed = 1.6f;
-        [Tooltip("How long a spark lasts, in seconds.")]
-        [Min(0.05f)] public float lifetime = 0.45f;
-    }
-
-    [System.Serializable]
-    public class SmokeLevel
-    {
-        [Tooltip("Puffs per second.")]
-        [Min(0f)] public float perSecond = 4f;
-        [Tooltip("Smallest and biggest puff when it starts, in Unity units.")]
-        [Min(0.01f)] public float minSize = 0.15f;
-        [Min(0.01f)] public float maxSize = 0.25f;
-        [Tooltip("How long a puff lasts, in seconds.")]
-        [Min(0.1f)] public float lifetime = 1.1f;
-        [Tooltip("How fast the smoke drifts up, in units per second.")]
-        [Min(0f)] public float riseSpeed = 0.5f;
-        [Tooltip("How many times bigger a puff is by the end of its life. 1 = it does not grow.")]
-        [Min(1f)] public float growth = 2f;
-        [Tooltip("The colour of the smoke. The alpha is how thick it looks.")]
-        public Color color = new Color(1f, 1f, 1f, 0.55f);
+        public string label = "Stage";
+        [Tooltip("This stage is on while the player has this much health or less (percent of max health).")]
+        [Range(0f, 100f)] public float healthPercent = 80f;
+        [Tooltip("Smoke puffs per second. 0 = no smoke in this stage.")]
+        [Min(0f)] public float smokeRate = 3f;
+        [Tooltip("How big each puff is, in world units.")]
+        [Min(0.01f)] public float smokeSize = 0.35f;
+        [Tooltip("Colour of the smoke. The alpha is how see-through it is.")]
+        public Color smokeColor = new Color(1f, 1f, 1f, 0.55f);
+        [Tooltip("Spark bursts per second. 0 = no sparks in this stage.")]
+        [Min(0f)] public float sparkBursts = 0f;
+        [Tooltip("How many sparks come out in each burst.")]
+        [Min(0)] public int sparksPerBurst = 3;
     }
 
     // ------------------------------------------------------------ inspector
 
-    [Header("Master")]
-    [Tooltip("Off: no damage effects at all (no sparks, smoke, dimming, black, falling over).")]
-    [SerializeField] private bool effectsOn = true;
-    [Tooltip("The character's picture. Leave EMPTY to use the same one PlayerGlow uses.")]
-    [SerializeField] private SpriteRenderer sprite;
-    [Tooltip("Optional. Your own particle material for the sparks and smoke. Leave EMPTY to make a simple one in code.")]
-    [SerializeField] private Material particleMaterial;
+    [Header("Health")]
+    [Tooltip("Leave empty to use the HealthComponent on this object (or a parent).")]
+    [SerializeField] private HealthComponent health;
 
-    [Header("Health levels (the share of max health that is LEFT: 0.8 = 80%)")]
-    [SerializeField, Range(0f, 1f)] private float sparksBelow = 0.8f;
-    [Tooltip("Sparks grow and white smoke starts.")]
-    [SerializeField, Range(0f, 1f)] private float smokeBelow = 0.5f;
-    [Tooltip("The smoke turns black and a lot of sparks come out.")]
-    [SerializeField, Range(0f, 1f)] private float heavyBelow = 0.3f;
-    [Tooltip("The character starts dimming in and out of black.")]
-    [SerializeField, Range(0f, 1f)] private float dimBelow = 0.1f;
+    [Header("Toggles")]
+    [Tooltip("Master switch: off = no smoke, no sparks, no death sparks.")]
+    [SerializeField] private bool effectsEnabled = true;
+    [SerializeField] private bool smokeEnabled = true;
+    [SerializeField] private bool sparksEnabled = true;
+    [Tooltip("The burst of sparks when the player dies.")]
+    [SerializeField] private bool deathSparksEnabled = true;
+    [Tooltip("OFF: smoke and sparks stop when the health is empty (a downed player who can be revived stops smoking). ON: they keep going.")]
+    [SerializeField] private bool effectsWhileDead = false;
 
-    [Header("Sparks")]
-    [SerializeField] private bool sparksOn = true;
-    [Tooltip("At the first level: very few.")]
-    [SerializeField] private SparkLevel sparksFew = new SparkLevel();
-    [Tooltip("At the smoke level: bigger and more.")]
-    [SerializeField] private SparkLevel sparksMore = new SparkLevel { perSecond = 3f, minSize = 0.08f, maxSize = 0.12f, minSpeed = 1f, maxSpeed = 2.2f, lifetime = 0.5f };
-    [Tooltip("At the heavy level: a lot.")]
-    [SerializeField] private SparkLevel sparksLots = new SparkLevel { perSecond = 14f, minSize = 0.08f, maxSize = 0.14f, minSpeed = 1.5f, maxSpeed = 3f, lifetime = 0.55f };
-    [Tooltip("The colour a spark starts with, and the colour it burns down to.")]
-    [SerializeField] private Color sparkStartColor = new Color(1f, 0.95f, 0.55f, 1f);
-    [SerializeField] private Color sparkEndColor = new Color(1f, 0.4f, 0.1f, 1f);
-    [Tooltip("How wide the area is that the sparks come out of, around the middle of the character (Unity units).")]
-    [SerializeField, Min(0.01f)] private float sparkAreaRadius = 0.25f;
-    [Tooltip("Drawing order next to the character. Higher = in front of it.")]
-    [SerializeField] private int sparksSortingOffset = 2;
+    [Header("Damage stages (percent = health LEFT)")]
+    public DamageStage[] stages =
+    {
+        new DamageStage { label = "Light smoke",  healthPercent = 80f, smokeRate = 3f,  smokeSize = 0.35f, smokeColor = new Color(1f, 1f, 1f, 0.55f),         sparkBursts = 0f, sparksPerBurst = 0 },
+        new DamageStage { label = "Smoke + sparks", healthPercent = 50f, smokeRate = 5f,  smokeSize = 0.40f, smokeColor = new Color(0.95f, 0.95f, 0.95f, 0.6f), sparkBursts = 1f, sparksPerBurst = 3 },
+        new DamageStage { label = "Gray smoke",   healthPercent = 30f, smokeRate = 8f,  smokeSize = 0.45f, smokeColor = new Color(0.55f, 0.55f, 0.55f, 0.65f), sparkBursts = 2f, sparksPerBurst = 5 },
+        new DamageStage { label = "Black smoke",  healthPercent = 10f, smokeRate = 12f, smokeSize = 0.55f, smokeColor = new Color(0.07f, 0.07f, 0.07f, 0.8f),  sparkBursts = 3f, sparksPerBurst = 7 },
+    };
 
-    [Header("Smoke")]
-    [SerializeField] private bool smokeOn = true;
-    [Tooltip("At the smoke level: white.")]
-    [SerializeField] private SmokeLevel whiteSmoke = new SmokeLevel();
-    [Tooltip("At the heavy level: black.")]
-    [SerializeField] private SmokeLevel blackSmoke = new SmokeLevel { perSecond = 7f, minSize = 0.18f, maxSize = 0.3f, lifetime = 1.3f, riseSpeed = 0.6f, growth = 2.2f, color = new Color(0.08f, 0.08f, 0.08f, 0.7f) };
-    [Tooltip("Where the smoke comes out, relative to the middle of the character (Unity units). Positive Y = higher up.")]
-    [SerializeField] private Vector2 smokeOffset = new Vector2(0f, 0.2f);
-    [SerializeField] private int smokeSortingOffset = 1;
+    [Tooltip("How fast the smoke colour, size and amount change from one stage to the next. 0 = instant.")]
+    [Min(0f)] public float blendSpeed = 3f;
 
-    [Header("Dimming (lack of power)")]
-    [SerializeField] private bool dimOn = true;
-    [Tooltip("How dark the character gets at its darkest. 1 = fully black, 0.5 = half way.")]
-    [SerializeField, Range(0f, 1f)] private float dimDepth = 0.85f;
-    [Tooltip("How many times a second the character dims and comes back.")]
-    [SerializeField, Min(0.05f)] private float dimSpeed = 1.2f;
-    [Tooltip("Random stutter on top of the smooth dimming, like a failing battery. 0 = smooth.")]
-    [SerializeField, Range(0f, 1f)] private float dimFlicker = 0.25f;
+    [Header("Smoke look")]
+    [Tooltip("How long a puff lives (min, max) in seconds.")]
+    public Vector2 smokeLifetime = new Vector2(0.9f, 1.6f);
+    [Tooltip("How fast the smoke rises up the screen, in world units per second.")]
+    [Min(0f)] public float smokeRise = 0.6f;
+    [Tooltip("How far the smoke wanders sideways.")]
+    [Min(0f)] public float smokeDrift = 0.15f;
+    [Tooltip("How much bigger a puff gets by the end of its life (1 = stays the same).")]
+    [Min(0.1f)] public float smokeGrowth = 2.2f;
 
-    [Header("At 0 health")]
-    [Tooltip("The character turns black.")]
-    [SerializeField] private bool blackOutAtZero = true;
-    [Tooltip("Seconds it takes to turn black. 0 = instantly.")]
-    [SerializeField, Min(0f)] private float blackoutTime = 0.4f;
-    [Tooltip("The player's colour glow (PlayerGlow) switches off.")]
-    [SerializeField] private bool glowOffAtZero = true;
-    [Tooltip("The character tips over.")]
-    [SerializeField] private bool fallOverAtZero = true;
-    [Tooltip("How far it tips, in degrees. Positive tips one way, negative the other (90 = flat on its side).")]
-    [SerializeField] private float fallAngle = 90f;
-    [Tooltip("Seconds the fall takes.")]
-    [SerializeField, Min(0f)] private float fallTime = 0.35f;
-    [Tooltip("What tips over. Leave EMPTY for the character's picture. Careful: if the picture is on the same object as the collider, the collider tips too. To avoid that, put the picture on a child and drag the child here.")]
-    [SerializeField] private Transform fallTarget;
-    [Tooltip("The player can no longer move or act while at 0 health (it goes back to normal if they are healed or respawn).")]
-    [SerializeField] private bool freezeAtZero = true;
+    [Header("Spark look (damage sparks)")]
+    [Tooltip("Each spark picks a colour between these two.")]
+    public Color sparkColorA = new Color(1f, 0.55f, 0.1f, 1f);
+    public Color sparkColorB = new Color(1f, 0.95f, 0.6f, 1f);
+    public Vector2 sparkSpeed = new Vector2(1.5f, 3.5f);
+    public Vector2 sparkLifetime = new Vector2(0.15f, 0.4f);
+    [Min(0.005f)] public float sparkSize = 0.06f;
+    [Tooltip("ON: sparks are drawn as short streaks in the direction they fly. OFF: round dots.")]
+    public bool streakSparks = true;
+    [Tooltip("How long the streaks are.")]
+    [Min(0f)] public float streakLength = 0.05f;
 
-    // ------------------------------------------------------------ state
+    [Header("Death sparks")]
+    [Min(0)] public int deathSparkCount = 40;
+    public Vector2 deathSparkSpeed = new Vector2(3f, 8f);
+    public Vector2 deathSparkLifetime = new Vector2(0.3f, 0.8f);
+    [Min(0.005f)] public float deathSparkSize = 0.09f;
 
-    private HealthComponent health;
-    private PlayerGlow glow;
-    private Rigidbody2D fallBody;
+    [Header("Placement and size")]
+    [Tooltip("Optional. The player's sprite. Used to put the effects on the drawn body (so they ride up with a jump) and to copy its Sorting Layer. Leave empty to find the first SpriteRenderer under the player: if that is the shadow, drag the body sprite here.")]
+    [SerializeField] private SpriteRenderer playerSprite;
+    [Tooltip("ON: the effects come out of the centre of the sprite. OFF: out of the player's pivot.")]
+    public bool anchorToSprite = true;
+    [Tooltip("Moves where the effects come out, in world units (up = smoke from the head).")]
+    public Vector2 offset = Vector2.zero;
+    [Tooltip("Scales every size, speed and distance in this script at once.")]
+    [Min(0.05f)] public float effectScale = 1f;
 
-    private ParticleSystem sparks, smoke;
-    private ParticleSystemRenderer sparksRenderer, smokeRenderer;
-    private readonly List<UnityEngine.Object> owned = new List<UnityEngine.Object>();   // materials and pictures made here, cleaned up in OnDestroy
-    private bool particlesFailed;
+    [Header("Draw order")]
+    [Tooltip("Sorting Layer NAME for the effects. Empty = the same Sorting Layer as the player's sprite (it follows if that changes, like when climbing a level).")]
+    public string sortingLayer = "";
+    [Tooltip("Added to the player sprite's Order In Layer (or used as is when a Sorting Layer name is typed above).")]
+    public int orderOffset = 1;
 
-    private int currentLevel = -1;
-    private bool settingsDirty = true;
-    private bool hasBeenAlive;   // a player that has never been seen alive is not "dead" (health may simply not be set up yet)
-    private float darkness, dimTime, fallProgress, appliedAngle, noiseSeed;
-    private PlayerInputSource lockedInput;
+    [Header("Testing")]
+    [Tooltip("ON: ignores the real health and uses Test Percent instead. 0 also fires the death sparks.")]
+    public bool overrideHealth = false;
+    [Range(0f, 100f)] public float testPercent = 100f;
 
-    /// <summary>0 = the character looks normal, 1 = pitch black (what this script hands to PlayerGlow).</summary>
-    public float Darkness { get { return darkness; } }
+    // ------------------------------------------------------------ toggles from code
 
-    // ------------------------------------------------------------ setup
+    public bool EffectsEnabled { get { return effectsEnabled; } set { effectsEnabled = value; } }
+    public bool SmokeEnabled { get { return smokeEnabled; } set { smokeEnabled = value; } }
+    public bool SparksEnabled { get { return sparksEnabled; } set { sparksEnabled = value; } }
+    public bool DeathSparksEnabled { get { return deathSparksEnabled; } set { deathSparksEnabled = value; } }
+
+    // ------------------------------------------------------------ internals
+
+    private ParticleSystem smokePS;
+    private ParticleSystem sparkPS;
+
+    private float curSmokeRate;
+    private float curSmokeSize = 0.35f;
+    private Color curSmokeColor = Color.white;
+    private float sparkTimer;
+    private bool dead;
+    private bool dirty = true;
+    private int lastLayerId = int.MinValue;
+    private int lastOrder = int.MinValue;
+    private bool warnedLayer;
+
+    // Generated once and shared, so the death sparks (which outlive the player) never lose their texture.
+    private static Texture2D smokeTex, sparkTex;
+    private static Material smokeMat, sparkMat;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        smokeTex = null;
+        sparkTex = null;
+        smokeMat = null;
+        sparkMat = null;
+    }
+
+    // ------------------------------------------------------------ lifecycle
 
     private void Awake()
     {
-        health = GetComponent<HealthComponent>();
         if (health == null) health = GetComponentInParent<HealthComponent>();
-        glow = GetComponent<PlayerGlow>();
+        if (health == null) Debug.LogWarning("PlayerDamageEffects on '" + name + "': no HealthComponent found. Drag one into Health, or use Override Health to test.", this);
 
-        if (sprite == null) sprite = GetComponent<SpriteRenderer>();
-        if (sprite == null) sprite = GetComponentInChildren<SpriteRenderer>();
+        if (playerSprite == null) playerSprite = GetComponentInChildren<SpriteRenderer>();
 
-        if (health == null || sprite == null)
-        {
-            Debug.LogWarning("PlayerDamageEffects on '" + name + "': it needs a health component (Health / CoopHealth) and a SpriteRenderer, and found " +
-                             (health == null ? "no health component" : "no SpriteRenderer") + ". These effects are switched off until that is fixed.", this);
-            enabled = false;
-            return;
-        }
-
-        if (fallTarget == null) fallTarget = sprite.transform;
-        fallBody = fallTarget.GetComponent<Rigidbody2D>();
-        noiseSeed = Random.value * 100f;
+        smokePS = CreateSystem("Damage Smoke", transform, false, false);
+        sparkPS = CreateSystem("Damage Sparks", transform, true, false);
     }
 
-    private void OnValidate()
+    private void OnEnable()
     {
-        settingsDirty = true;   // edits in the Inspector while playing are picked up on the next frame
+        // Subscribing (not only watching) means the death is caught the instant the health empties,
+        // even if another script disables or destroys the player in that same frame.
+        if (health != null) health.OnHealthEmpty += HandleHealthEmpty;
     }
 
     private void OnDisable()
     {
-        // Switched off (or the player was): put everything back and leave nothing behind.
-        if (glow != null)
-        {
-            glow.Darkness = 0f;
-            glow.GlowSuppressed = false;
-        }
-        if (appliedAngle != 0f)
-        {
-            SetAngle(0f);
-            appliedAngle = 0f;
-        }
-        SetFrozen(false);
-        darkness = 0f;
-        dimTime = 0f;
-        fallProgress = 0f;
-        currentLevel = -1;
-        SetRates(0f, 0f);
+        if (health != null) health.OnHealthEmpty -= HandleHealthEmpty;
     }
 
-    private void OnDestroy()
+    private void Start()
     {
-        if (sparks != null) Destroy(sparks.gameObject);
-        if (smoke != null) Destroy(smoke.gameObject);
-        for (int i = 0; i < owned.Count; i++)
-        {
-            if (owned[i] != null) Destroy(owned[i]);
-        }
+        bool alive;
+        Percent(out alive);
+        dead = !alive;   // a player that starts empty does not "die" on the first frame
+        ApplyLook();
+        smokePS.Play();
+        sparkPS.Play();
     }
 
-    // ------------------------------------------------------------ running
-
-    private void Update()
+    private void OnValidate()
     {
-        bool alive = health.IsAlive;
-        if (alive) hasBeenAlive = true;
-        bool dead = hasBeenAlive && !alive;
+        dirty = true;
+    }
 
-        float max = health.MaxHealth;
-        float left = max > 0f ? Mathf.Clamp01(health.CurrentHealth / max) : 0f;
+    private void HandleHealthEmpty()
+    {
+        Die();
+    }
 
-        bool deadFx = effectsOn && dead;
+    private void Die()
+    {
+        if (dead) return;
+        dead = true;
+        if (effectsEnabled && deathSparksEnabled) SpawnDeathSparks();
+    }
 
-        // 1. Which level are the sparks and smoke at?
-        int level = 0;
-        if (effectsOn && alive)
+    private void LateUpdate()
+    {
+        if (smokePS == null || sparkPS == null) return;
+
+        if (dirty)
         {
-            if (left <= sparksBelow) level = 1;
-            if (left <= smokeBelow) level = 2;
-            if (left <= heavyBelow) level = 3;
+            dirty = false;
+            ApplyLook();
         }
-        if (level != currentLevel || settingsDirty)
+
+        // ---- where the health is
+        bool alive;
+        float pct = Percent(out alive);
+
+        if (!alive) Die();
+        else dead = false;   // healed or revived: ready to die again
+
+        bool active = effectsEnabled && (alive || effectsWhileDead);
+        DamageStage stage = active ? PickStage(pct) : null;
+
+        // ---- follow the player
+        Vector3 pos = AnchorPosition();
+        smokePS.transform.position = pos;
+        sparkPS.transform.position = pos;
+        ApplySorting();
+
+        // ---- smoke: eases between stages
+        bool smokeOn = stage != null && smokeEnabled;
+        float tRate = smokeOn ? stage.smokeRate : 0f;
+        float tSize = stage != null ? stage.smokeSize : curSmokeSize;
+        Color tColor = stage != null ? stage.smokeColor : curSmokeColor;
+
+        // Smoke that has fully stopped starts the next time in its new stage's colour instead of fading in from the old one
+        if (stage != null && curSmokeRate < 0.05f)
         {
-            currentLevel = level;
-            settingsDirty = false;
-            ApplyLevel(level);
+            curSmokeColor = tColor;
+            curSmokeSize = tSize;
         }
 
-        // 2. How dark is the character? (PlayerGlow draws it.)
-        bool dimming = effectsOn && alive && dimOn && left <= dimBelow;
-        if (deadFx && blackOutAtZero)
+        float k = blendSpeed <= 0f ? 1f : 1f - Mathf.Exp(-blendSpeed * Time.deltaTime);
+        curSmokeRate = Mathf.Lerp(curSmokeRate, tRate, k);
+        curSmokeSize = Mathf.Lerp(curSmokeSize, tSize, k);
+        curSmokeColor = Color.Lerp(curSmokeColor, tColor, k);
+
+        ParticleSystem.MainModule smokeMain = smokePS.main;
+        smokeMain.startColor = curSmokeColor;
+        smokeMain.startSize = new ParticleSystem.MinMaxCurve(curSmokeSize * 0.75f * effectScale, curSmokeSize * effectScale);
+
+        ParticleSystem.EmissionModule smokeEm = smokePS.emission;
+        smokeEm.rateOverTime = curSmokeRate < 0.01f ? 0f : curSmokeRate;
+
+        // ---- sparks: little bursts at random-ish intervals
+        bool sparksOn = stage != null && sparksEnabled && stage.sparkBursts > 0f && stage.sparksPerBurst > 0;
+        if (sparksOn)
         {
-            darkness = blackoutTime > 0f ? Mathf.MoveTowards(darkness, 1f, Time.deltaTime / blackoutTime) : 1f;
-        }
-        else if (dimming)
-        {
-            dimTime += Time.deltaTime;
-            darkness = DimAmount();
+            sparkTimer -= Time.deltaTime;
+            if (sparkTimer <= 0f)
+            {
+                sparkPS.Emit(stage.sparksPerBurst);
+                sparkTimer = UnityEngine.Random.Range(0.5f, 1.5f) / stage.sparkBursts;
+            }
         }
         else
         {
-            darkness = 0f;
+            sparkTimer = 0f;   // the first burst comes the moment sparks turn on
         }
-        if (!dimming) dimTime = 0f;   // every dimming spell starts from normal and fades down
+    }
 
-        if (glow != null)
+    // ------------------------------------------------------------ health
+
+    private float Percent(out bool alive)
+    {
+        if (overrideHealth)
         {
-            glow.Darkness = darkness;
-            glow.GlowSuppressed = deadFx && glowOffAtZero;
+            alive = testPercent > 0f;
+            return testPercent;
         }
 
-        // 3. Fall over at 0 (and back up if the player is healed or respawns).
-        if (deadFx && fallOverAtZero)
+        if (health == null)
         {
-            fallProgress = fallTime > 0f ? Mathf.MoveTowards(fallProgress, 1f, Time.deltaTime / fallTime) : 1f;
+            alive = true;
+            return 100f;
+        }
+
+        alive = health.IsAlive;
+        return health.MaxHealth > 0f ? Mathf.Clamp01(health.CurrentHealth / health.MaxHealth) * 100f : 0f;
+    }
+
+    // The stage with the lowest percent that the health is at or below
+    private DamageStage PickStage(float pct)
+    {
+        DamageStage best = null;
+        if (stages == null) return null;
+
+        for (int i = 0; i < stages.Length; i++)
+        {
+            DamageStage s = stages[i];
+            if (s == null || pct > s.healthPercent) continue;
+            if (best == null || s.healthPercent < best.healthPercent) best = s;
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------ death
+
+    private void SpawnDeathSparks()
+    {
+        if (deathSparkCount <= 0) return;
+
+        // Not a child of the player: it keeps playing if the player is disabled or destroyed, and cleans itself up when done.
+        ParticleSystem ps = CreateSystem("Death Sparks", null, true, true);
+        ps.transform.position = AnchorPosition();
+
+        ApplySparkLook(ps, deathSparkSpeed, deathSparkLifetime, deathSparkSize);
+
+        ParticleSystem.EmissionModule em = ps.emission;
+        em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(deathSparkCount, 0, short.MaxValue)) });
+
+        ApplySortingTo(ps);
+        ps.Play();
+    }
+
+    [ContextMenu("Test death sparks")]
+    private void TestDeathSparks()
+    {
+        if (Application.isPlaying) SpawnDeathSparks();
+    }
+
+    // ------------------------------------------------------------ position and sorting
+
+    private Vector3 AnchorPosition()
+    {
+        Vector3 p = (anchorToSprite && playerSprite != null) ? playerSprite.bounds.center : transform.position;
+        p.x += offset.x * effectScale;
+        p.y += offset.y * effectScale;
+        p.z = transform.position.z;
+        return p;
+    }
+
+    private void GetSorting(out int layerId, out int order)
+    {
+        if (string.IsNullOrEmpty(sortingLayer))
+        {
+            layerId = playerSprite != null ? playerSprite.sortingLayerID : 0;
+            order = (playerSprite != null ? playerSprite.sortingOrder : 0) + orderOffset;
+            return;
+        }
+
+        int id = SortingLayer.NameToID(sortingLayer);
+        if (SortingLayer.IsValid(id))
+        {
+            layerId = id;
         }
         else
         {
-            fallProgress = 0f;
+            layerId = 0;
+            if (!warnedLayer)
+            {
+                warnedLayer = true;
+                Debug.LogWarning("PlayerDamageEffects on '" + name + "': there is no sorting layer called \"" + sortingLayer + "\". Using Default.", this);
+            }
         }
-        float angle = fallAngle * fallProgress * fallProgress;   // speeds up like a real tip-over
-        if (!Mathf.Approximately(angle, appliedAngle))
-        {
-            SetAngle(angle);
-            appliedAngle = angle;
-        }
-
-        // 4. Stand still at 0.
-        SetFrozen(deadFx && freezeAtZero);
-
-        // 5. Keep the emitters on the character.
-        if (sparks != null) PlaceParticles();
+        order = orderOffset;
     }
 
-    // Smooth in-and-out: starts at normal, reaches Dim Depth, comes back. Flicker adds random stutter on top.
-    private float DimAmount()
+    private void ApplySorting()
     {
-        float pulse = 0.5f - 0.5f * Mathf.Cos(dimTime * dimSpeed * Mathf.PI * 2f);
-        pulse = Mathf.Clamp01(pulse + (Mathf.PerlinNoise(Time.time * 18f, noiseSeed) - 0.5f) * dimFlicker * 2f);
-        return dimDepth * pulse;
+        int id, order;
+        GetSorting(out id, out order);
+        if (id == lastLayerId && order == lastOrder) return;
+
+        lastLayerId = id;
+        lastOrder = order;
+        ApplySortingTo(smokePS);
+        ApplySortingTo(sparkPS);
     }
 
-    // ------------------------------------------------------------ fall over and freeze
-
-    private void SetAngle(float z)
+    private void ApplySortingTo(ParticleSystem ps)
     {
-        if (fallTarget == null) return;
+        if (ps == null) return;
 
-        // A Rigidbody2D rewrites its object's rotation every step, so tip the body itself, not just the transform.
-        if (fallBody != null) fallBody.rotation = z;
-        else fallTarget.localRotation = Quaternion.Euler(0f, 0f, z);
+        int id, order;
+        GetSorting(out id, out order);
+
+        ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+        r.sortingLayerID = id;
+        r.sortingOrder = order;
     }
 
-    private void SetFrozen(bool freeze)
+    // ------------------------------------------------------------ building the particle systems
+
+    // Applies every inspector value that is not per-frame. Runs once at the start and whenever something is edited.
+    private void ApplyLook()
     {
-        if (freeze)
-        {
-            if (lockedInput != null) return;
-            PlayerInputSource source = PlayerInputSource.For(gameObject);
-            if (source == null) return;
-            source.Locked = true;
-            lockedInput = source;
-        }
-        else if (lockedInput != null)
-        {
-            lockedInput.Locked = false;
-            lockedInput = null;
-        }
-    }
+        if (smokePS == null || sparkPS == null) return;
 
-    // ------------------------------------------------------------ sparks and smoke
+        ParticleSystem.MainModule main = smokePS.main;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(smokeLifetime.x, Mathf.Max(smokeLifetime.x, smokeLifetime.y));
 
-    private void ApplyLevel(int level)
-    {
-        bool sparkActive = sparksOn && level >= 1;
-        bool smokeActive = smokeOn && level >= 2;
-
-        // The particle objects are only made the first time a player actually needs them.
-        if ((sparkActive || smokeActive) && sparks == null && !particlesFailed) CreateParticles();
-        if (sparks == null) return;
-
-        SparkLevel sl = level >= 3 ? sparksLots : (level == 2 ? sparksMore : sparksFew);
-        ConfigureSparks(sparkActive ? sl : null);
-        ConfigureSmoke(smokeActive ? (level >= 3 ? blackSmoke : whiteSmoke) : null);
-    }
-
-    private void SetRates(float sparkRate, float smokeRate)
-    {
-        if (sparks != null)
-        {
-            ParticleSystem.EmissionModule e = sparks.emission;
-            e.rateOverTime = sparkRate;
-        }
-        if (smoke != null)
-        {
-            ParticleSystem.EmissionModule e = smoke.emission;
-            e.rateOverTime = smokeRate;
-        }
-    }
-
-    private void ConfigureSparks(SparkLevel s)
-    {
-        ParticleSystem.EmissionModule emission = sparks.emission;
-        if (s == null)
-        {
-            emission.rateOverTime = 0f;
-            return;
-        }
-
-        ParticleSystem.MainModule main = sparks.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(s.lifetime * 0.7f, s.lifetime * 1.3f);
-        main.startSize = Between(s.minSize, s.maxSize);
-        main.startSpeed = Between(s.minSpeed, s.maxSpeed);
-        emission.rateOverTime = s.perSecond;
-
-        ParticleSystem.ShapeModule shape = sparks.shape;
-        shape.radius = Mathf.Max(0.01f, sparkAreaRadius);
-
-        // The picture is white, so the colour comes entirely from this: start colour burning down to the end colour, then fading out.
-        Gradient g = new Gradient();
-        g.SetKeys(
-            new[] { new GradientColorKey(sparkStartColor, 0f), new GradientColorKey(sparkEndColor, 1f) },
-            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.5f), new GradientAlphaKey(0f, 1f) });
-        ParticleSystem.ColorOverLifetimeModule col = sparks.colorOverLifetime;
-        col.enabled = true;
-        col.color = new ParticleSystem.MinMaxGradient(g);
-
-        if (!sparks.isPlaying) sparks.Play();
-    }
-
-    private void ConfigureSmoke(SmokeLevel s)
-    {
-        ParticleSystem.EmissionModule emission = smoke.emission;
-        if (s == null)
-        {
-            emission.rateOverTime = 0f;
-            return;
-        }
-
-        ParticleSystem.MainModule main = smoke.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(s.lifetime * 0.8f, s.lifetime * 1.2f);
-        main.startSize = Between(s.minSize, s.maxSize);
-        main.startSpeed = 0f;
-        main.startColor = s.color;
-        emission.rateOverTime = s.perSecond;
-
-        ParticleSystem.VelocityOverLifetimeModule vel = smoke.velocityOverLifetime;
+        ParticleSystem.VelocityOverLifetimeModule vel = smokePS.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = 0f;
-        vel.y = s.riseSpeed;
-        vel.z = 0f;
+        vel.x = new ParticleSystem.MinMaxCurve(-smokeDrift * effectScale, smokeDrift * effectScale);
+        vel.y = new ParticleSystem.MinMaxCurve(smokeRise * 0.7f * effectScale, smokeRise * 1.3f * effectScale);
+        vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
 
-        ParticleSystem.SizeOverLifetimeModule size = smoke.sizeOverLifetime;
+        ParticleSystem.SizeOverLifetimeModule size = smokePS.sizeOverLifetime;
         size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, Mathf.Max(1f, s.growth)));
+        size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, smokeGrowth));
 
-        if (!smoke.isPlaying) smoke.Play();
+        ParticleSystem.ShapeModule smokeShape = smokePS.shape;
+        smokeShape.radius = 0.08f * effectScale;
+
+        ApplySparkLook(sparkPS, sparkSpeed, sparkLifetime, sparkSize);
+
+        lastLayerId = int.MinValue;   // re-apply the sorting too
+        ApplySorting();
     }
 
-    private static ParticleSystem.MinMaxCurve Between(float a, float b)
+    private void ApplySparkLook(ParticleSystem ps, Vector2 speed, Vector2 life, float sparkSizeValue)
     {
-        return new ParticleSystem.MinMaxCurve(Mathf.Min(a, b), Mathf.Max(a, b));
-    }
+        ParticleSystem.MainModule main = ps.main;
+        main.startSpeed = new ParticleSystem.MinMaxCurve(speed.x * effectScale, Mathf.Max(speed.x, speed.y) * effectScale);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(life.x, Mathf.Max(life.x, life.y));
+        main.startSize = new ParticleSystem.MinMaxCurve(sparkSizeValue * 0.6f * effectScale, sparkSizeValue * effectScale);
+        main.startColor = new ParticleSystem.MinMaxGradient(sparkColorA, sparkColorB);
 
-    private void PlaceParticles()
-    {
-        // The middle of the character's current picture (not its pivot, which may be at the feet).
-        Sprite shape = sprite.sprite;
-        Vector3 centre = shape != null ? shape.bounds.center : Vector3.zero;
-        if (sprite.flipX) centre.x = -centre.x;
-        if (sprite.flipY) centre.y = -centre.y;
-        centre.z = 0f;
+        ParticleSystem.ShapeModule shape = ps.shape;
+        shape.radius = 0.05f * effectScale;
 
-        sparks.transform.localPosition = centre;
-        smoke.transform.localPosition = centre + new Vector3(smokeOffset.x, smokeOffset.y, 0f);
-
-        sparksRenderer.sortingLayerID = sprite.sortingLayerID;
-        sparksRenderer.sortingOrder = sprite.sortingOrder + sparksSortingOffset;
-        smokeRenderer.sortingLayerID = sprite.sortingLayerID;
-        smokeRenderer.sortingOrder = sprite.sortingOrder + smokeSortingOffset;
-    }
-
-    private void CreateParticles()
-    {
-        Material sparkMaterial = MakeMaterial(MakeTexture(2, false));   // square sparks: they look right on pixel art
-        Material smokeMaterial = MakeMaterial(MakeTexture(8, true));    // round puffs
-        if (sparkMaterial == null || smokeMaterial == null)
+        ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+        if (streakSparks)
         {
-            particlesFailed = true;
-            return;
+            r.renderMode = ParticleSystemRenderMode.Stretch;
+            r.lengthScale = 1f;
+            r.velocityScale = streakLength;
+            r.cameraVelocityScale = 0f;
         }
-
-        sparks = MakeSystem("Damage Sparks", sparkMaterial, 120, 0.25f, out sparksRenderer);
-        smoke = MakeSystem("Damage Smoke", smokeMaterial, 60, 0.08f, out smokeRenderer);
-
-        // Sparks shrink as they burn out. (Their colour is set in ConfigureSparks, the smoke's in ConfigureSmoke.)
-        ParticleSystem.MainModule sparkMain = sparks.main;
-        sparkMain.startColor = Color.white;
-        ParticleSystem.SizeOverLifetimeModule sparkSize = sparks.sizeOverLifetime;
-        sparkSize.enabled = true;
-        sparkSize.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.25f));
-
-        // Smoke fades in quickly and fades out slowly.
-        Gradient g = new Gradient();
-        g.SetKeys(
-            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.15f), new GradientAlphaKey(0f, 1f) });
-        ParticleSystem.ColorOverLifetimeModule smokeColor = smoke.colorOverLifetime;
-        smokeColor.enabled = true;
-        smokeColor.color = new ParticleSystem.MinMaxGradient(g);
+        else
+        {
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+        }
     }
 
-    private ParticleSystem MakeSystem(string objectName, Material material, int maxParticles, float radius, out ParticleSystemRenderer rend)
+    private ParticleSystem CreateSystem(string goName, Transform parent, bool spark, bool oneShot)
     {
-        GameObject go = new GameObject(objectName);
-        go.layer = sprite.gameObject.layer;   // same camera layer, so split-screen cameras draw it too
-        go.transform.SetParent(sprite.transform, false);
+        GameObject go = new GameObject(goName);
+        go.layer = gameObject.layer;
+        if (parent != null) go.transform.SetParent(parent, false);
 
         ParticleSystem ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);   // it starts playing on its own: stop it before changing settings
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);   // a new system starts playing with Unity's defaults; start from clean
 
         ParticleSystem.MainModule main = ps.main;
         main.playOnAwake = false;
-        main.loop = true;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;     // sparks and smoke stay where they left, the character walks on
-        main.scalingMode = ParticleSystemScalingMode.Local;
+        main.loop = !oneShot;
+        main.duration = oneShot ? 0.2f : 1f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.gravityModifier = 0f;
-        main.maxParticles = maxParticles;
+        main.maxParticles = 300;
+        main.startSpeed = 0f;
+        if (oneShot) main.stopAction = ParticleSystemStopAction.Destroy;
 
-        ParticleSystem.EmissionModule emission = ps.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 0f;
+        ParticleSystem.EmissionModule em = ps.emission;
+        em.enabled = true;
+        em.rateOverTime = 0f;
 
-        // A flat circle in the XY plane: particles appear anywhere inside it and (for sparks) fly outward.
         ParticleSystem.ShapeModule shape = ps.shape;
         shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Circle;
-        shape.radius = radius;
+        shape.shapeType = ParticleSystemShapeType.Circle;   // flat in the XY plane, sparks fly outward
         shape.radiusThickness = 1f;
 
-        rend = go.GetComponent<ParticleSystemRenderer>();
-        rend.sharedMaterial = material;
-        rend.sortingLayerID = sprite.sortingLayerID;
+        ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
+        col.enabled = true;
+        Gradient g = new Gradient();
+
+        if (spark)
+        {
+            // Bright, then cooling to orange, then gone
+            g.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.5f, 0.2f), 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.5f), new GradientAlphaKey(0f, 1f) });
+
+            ParticleSystem.SizeOverLifetimeModule sz = ps.sizeOverLifetime;
+            sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.2f));
+        }
+        else
+        {
+            // Smoke fades in quickly and drifts away
+            g.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.15f), new GradientAlphaKey(0f, 1f) });
+
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+
+            ParticleSystem.RotationOverLifetimeModule rot = ps.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
+        }
+        col.color = g;
+
+        ParticleSystemRenderer r = go.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = GetMaterial(spark);
+        r.maxParticleSize = 1f;
+
         return ps;
     }
 
-    private Material MakeMaterial(Texture2D picture)
-    {
-        if (particleMaterial != null) return particleMaterial;   // yours: used as it is, and never destroyed here
+    // ------------------------------------------------------------ generated texture and material
 
-        Shader shader = Shader.Find("Sprites/Default");
-        if (shader == null)
+    private static Material GetMaterial(bool spark)
+    {
+        if (spark)
         {
-            Debug.LogWarning("PlayerDamageEffects on '" + name + "': the Sprites/Default shader was not found, so no sparks or smoke can be drawn. " +
-                             "Drag a particle material into Particle Material.", this);
+            if (sparkMat == null) sparkMat = MakeMaterial(GetTexture(true));
+            return sparkMat;
+        }
+
+        if (smokeMat == null) smokeMat = MakeMaterial(GetTexture(false));
+        return smokeMat;
+    }
+
+    private static Texture2D GetTexture(bool spark)
+    {
+        if (spark)
+        {
+            if (sparkTex == null) sparkTex = MakeTexture(32, true);
+            return sparkTex;
+        }
+
+        if (smokeTex == null) smokeTex = MakeTexture(64, false);
+        return smokeTex;
+    }
+
+    private static Material MakeMaterial(Texture2D tex)
+    {
+        Shader sh = Shader.Find("Sprites/Default");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        if (sh == null) sh = Shader.Find("Particles/Standard Unlit");
+        if (sh == null)
+        {
+            Debug.LogError("PlayerDamageEffects: could not find a shader for the particles.");
             return null;
         }
 
-        Material m = new Material(shader);
-        m.mainTexture = picture;
-        owned.Add(m);
+        Material m = new Material(sh);
+        m.mainTexture = tex;
+        m.hideFlags = HideFlags.HideAndDontSave;
         return m;
     }
 
-    // A tiny white picture, with hard pixel edges: a square, or a round blob.
-    private Texture2D MakeTexture(int size, bool round)
+    // White soft circle. Smoke: wide and fluffy. Spark: a small hot dot (stretched into a streak when Streak Sparks is on).
+    private static Texture2D MakeTexture(int size, bool spark)
     {
         Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.filterMode = FilterMode.Point;
-        tex.wrapMode = TextureWrapMode.Clamp;
+        float half = size * 0.5f;
 
-        float c = (size - 1) * 0.5f;
-        float r = size * 0.5f - 0.25f;
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
-                bool inside = !round || Vector2.Distance(new Vector2(x, y), new Vector2(c, c)) <= r;
-                tex.SetPixel(x, y, inside ? Color.white : new Color(1f, 1f, 1f, 0f));
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(half, half)) / half;
+                float a = Mathf.Clamp01(1f - d);
+                a = spark ? a * a : Mathf.SmoothStep(0f, 1f, a);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
             }
         }
+
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        tex.hideFlags = HideFlags.HideAndDontSave;
         tex.Apply();
-        owned.Add(tex);
         return tex;
     }
 }

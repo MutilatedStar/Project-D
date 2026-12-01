@@ -18749,13 +18749,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TopDownLightRay
   shape: 1
-  size: {x: 4, y: 6}
+  size: {x: 6, y: 6}
   softness: 0.5
   hideShadows: 1
   showLight: 1
-  lightColor: {r: 1, g: 0.93, b: 0.7, a: 1}
-  brightness: 0.3
-  rays: 6
+  lightColor: {r: 0.93207544, g: 0.9113668, b: 0.42734772, a: 1}
+  brightness: 0.469
+  rays: 0
   rayContrast: 0.7
   fadeAlongRay: 0.4
   raysFollowShadowAngle: 1
@@ -18773,7 +18773,7 @@ Transform:
   m_GameObject: {fileID: 126334300}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -16.4, y: 4.1, z: 0}
+  m_LocalPosition: {x: -17.24, y: -0.25, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
