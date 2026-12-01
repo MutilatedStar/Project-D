@@ -324,6 +324,12 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("Writes a Console line every time the level, or what is under the player, changes. Switch it off when everything works.")]
         [SerializeField] private bool logLevels = true;
         private int loggedCentre = -9, loggedBody = -9, loggedLevel = -9;
+        // What a fall costs (read at the end of every fall when Log Levels is on): the slowest frame of the whole game, and the slowest this script's own work took.
+        private int probeFrames;
+        private float probeStartedAt;
+        private double probeSlowestFrame, probeSlide, probeLevelStep, probeColliders;
+        private static double NowMs() { return System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
+
         private Vector2 lastGroundPosition;     // where the body last was with nothing higher under it (the cliff puts it back there)
         private bool hasLastGroundPosition;
         private float cliffLogAt = -10f;
@@ -825,7 +831,9 @@ namespace Cainos.PixelArtTopDown_Basic
             colliderLevelApplied = appliedLevel;
             colliderAirApplied = inAir;
             colliderRefreshIn = 1f;   // a collider that was switched off and on again forgets what it ignores
+            double collidersStart = NowMs();
             world.ApplyLevelColliders(solids, appliedLevel, inAir);
+            probeColliders = System.Math.Max(probeColliders, NowMs() - collidersStart);
         }
 
         private void BeginJump()
@@ -1350,6 +1358,14 @@ namespace Cainos.PixelArtTopDown_Basic
             airborneOrder.Remove(this);
             SetHittable(true);   // before the damage: a player who is still "in the air" would take none
 
+            if (logLevels && tileMode && probeFrames > 0)
+            {
+                Debug.Log("TopDownJump '" + name + "': fall of " + levelsFallen + " level(s) took " + (Time.realtimeSinceStartup - probeStartedAt).ToString("F2") +
+                          " s over " + probeFrames + " frames. Slowest frame of the whole game: " + probeSlowestFrame.ToString("F1") +
+                          " ms. This script's slowest work in one frame: sliding " + probeSlide.ToString("F2") + " ms, a level step " + probeLevelStep.ToString("F2") +
+                          " ms, switching collisions " + probeColliders.ToString("F2") + " ms. (If those are tiny, the slowdown is somewhere else.)", this);
+            }
+
             if (levelsFallen <= 0) return;
 
             ApplyFallDamage(levelsFallen);
@@ -1635,6 +1651,9 @@ namespace Cainos.PixelArtTopDown_Basic
             fallDrops = slides && fallDropDistance > 0f;
             fallDropDone = 0f;
             blockedLogged = false;
+            probeFrames = 0;
+            probeStartedAt = Time.realtimeSinceStartup;
+            probeSlowestFrame = probeSlide = probeLevelStep = probeColliders = 0.0;
             SetSortingLayer(DesiredSorting(appliedLevel));   // during the fall the layers are those of the level it passes
 
             if (logLevels)
@@ -1679,14 +1698,24 @@ namespace Cainos.PixelArtTopDown_Basic
                 }
 
                 blockedFor = 0f;
+                double stepStart = NowMs();
                 ApplyLevel(next);
+                probeLevelStep = System.Math.Max(probeLevelStep, NowMs() - stepStart);
             }
+
+            probeFrames++;
+            probeSlowestFrame = System.Math.Max(probeSlowestFrame, Time.unscaledDeltaTime * 1000.0);
 
             // What is SEEN. The sprite is never lifted up and dropped (that looked like a hop): it SLIDES down the screen by "Fall Drop Distance" per
             // level, speeding up like a fall, and its layers change as it passes the levels. When the levels have a Height Per Level of their own,
             // the sprite also follows that height down.
             float levelsToFall = Mathf.Max(0.01f, fallFromLevel - landing);
-            if (fallDrops) SlideDown(fallDropDistance * levelsToFall * Mathf.Clamp01(fallDepth / levelsToFall), landing);
+            if (fallDrops)
+            {
+                double slideStart = NowMs();
+                SlideDown(fallDropDistance * levelsToFall * Mathf.Clamp01(fallDepth / levelsToFall), landing);
+                probeSlide = System.Math.Max(probeSlide, NowMs() - slideStart);
+            }
 
             float levelsLeft = Mathf.Max(0f, levelsToFall - fallDepth);
             visualBase = heightPerLevel > 0f ? (landing + levelsLeft) * heightPerLevel : 0f;
@@ -1731,8 +1760,44 @@ namespace Cainos.PixelArtTopDown_Basic
         // ------------------------------------------------------------ drawing
 
         // After the Animator has chosen this frame's sprite.
+        // Stops the body BEFORE it reaches higher ground: after every Update (so after the controller has set the velocity) and before the physics
+        // step, a velocity that would carry the body over higher tiles in the next step loses that part. The body never overlaps the cliff, so
+        // there is nothing to snap back, however fast it runs. A move along the cliff is kept.
+        private void CliffGuard()
+        {
+            if (!tileMode || airborne || falling || world == null) return;
+            if (Time.time < resyncUntil) return;
+
+            Vector2 v = rb.linearVelocity;
+            if (v.sqrMagnitude < 0.0001f) return;
+
+            float look = Mathf.Max(Time.fixedDeltaTime, Time.deltaTime) * 1.25f;
+            if (!HigherAfter(v * look)) return;
+
+            bool xFree = Mathf.Approximately(v.x, 0f) || !HigherAfter(new Vector2(v.x, 0f) * look);
+            bool yFree = Mathf.Approximately(v.y, 0f) || !HigherAfter(new Vector2(0f, v.y) * look);
+
+            // Each part is free on its own but the two together run into the corner: keep the bigger one.
+            if (xFree && yFree)
+            {
+                if (Mathf.Abs(v.x) >= Mathf.Abs(v.y)) yFree = false;
+                else xFree = false;
+            }
+
+            rb.linearVelocity = new Vector2(xFree ? v.x : 0f, yFree ? v.y : 0f);
+        }
+
+        private bool HigherAfter(Vector2 move)
+        {
+            Bounds moved = BodyBounds;
+            moved.center += (Vector3)move;
+            return world.HeightUnder(moved) > appliedLevel;
+        }
+
         private void LateUpdate()
         {
+            CliffGuard();
+
             bool inAir = (airborne || falling) && drawAboveWhileAirborne;
             float lift = visualBase + arc;
 
