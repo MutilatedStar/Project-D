@@ -106,7 +106,7 @@ public class LevelSelectController : MonoBehaviour
     // ------------------------------------------------------------ for the editor tool
 
     /// <summary>True once the screens exist in the scene (or were built at runtime).</summary>
-    public bool HasUi { get { return levelSelectPage.page != null && pvpPage.page != null; } }
+    public bool HasUi { get { return levelSelectPage.page != null; } }
 
     /// <summary>True once the editor has built the UI into this scene at least once, so it is never rebuilt behind your back.</summary>
     public bool UiBuilt { get { return uiBuilt; } }
@@ -124,7 +124,6 @@ public class LevelSelectController : MonoBehaviour
         o.bake = bake;
         o.sideGlow = sideGlow;
         o.puzzleCount = cat != null ? cat.Get(StageMode.Puzzle).Count : 0;
-        o.pvpCount = cat != null ? cat.Get(StageMode.Pvp).Count : 0;
         return o;
     }
 
@@ -134,7 +133,6 @@ public class LevelSelectController : MonoBehaviour
         canvas = refs.canvas;
         toastLabel = refs.toast;
         Apply(levelSelectPage, refs.levelSelect);
-        Apply(pvpPage, refs.pvp);
         uiBuilt = true;
     }
 
@@ -173,12 +171,10 @@ public class LevelSelectController : MonoBehaviour
 
         if (!HasUi) BuildUiAtRuntime();
 
-        StageMode mode = StageSelection.BrowseRequested ? StageSelection.BrowseMode : defaultMode;
+        // Polarity Shift is single player: whoever asked, only the room page is ever shown, and an old baked PVP page is thrown away.
         StageSelection.BrowseRequested = false;
-
-        GameObject puzzleFirst = SetUpPage(levelSelectPage, StageMode.Puzzle, mode == StageMode.Puzzle);
-        GameObject pvpFirst = SetUpPage(pvpPage, StageMode.Pvp, mode == StageMode.Pvp);
-        firstSelected = mode == StageMode.Pvp ? pvpFirst : puzzleFirst;
+        if (pvpPage.page != null) { Destroy(pvpPage.page); pvpPage.page = null; }
+        firstSelected = SetUpPage(levelSelectPage, StageMode.Puzzle, true);
 
         if (toastLabel != null) toastLabel.gameObject.SetActive(false);
         StartCoroutine(SelectFirstNextFrame());
@@ -220,6 +216,7 @@ public class LevelSelectController : MonoBehaviour
         {
             EnsureOverallRankLabel(p);
             RefreshOverallRank(p, entries);
+            EnsureDifficultyButton(p);
         }
 
         if (p.cardTemplate != null) p.cardTemplate.gameObject.SetActive(false);   // the template is only a pattern
@@ -248,6 +245,7 @@ public class LevelSelectController : MonoBehaviour
             LevelRecord record = ranked ? LevelRecords.Get(entry.id) : null;
             card.ShowRecord(record, ranked);
             if (ranked && logRecords) LogRecord(entry, record);
+            if (ranked) TagCard(card, entry);
 
             if (card.button != null)
             {
@@ -260,6 +258,74 @@ public class LevelSelectController : MonoBehaviour
             if (fx != null) fx.onCancel = Back;
         }
         return first;
+    }
+
+    // ------------------------------------------------------------ Polarity Shift: availability tags and the difficulty button
+
+    // "AVAILABLE" on every room that really exists in the game, "UNAVAILABLE" (and not clickable) on a catalog entry that is not one of the five rooms,
+    // so the player is never sent into a stage that can't be played.
+    private void TagCard(StageCardView card, StageCatalog.Entry entry)
+    {
+        bool available = PolarityRoomLibrary.IsRoomStageId(entry.id);
+
+        TextMeshProUGUI tag = StageUi.Label("Availability", card.transform, available ? "AVAILABLE" : "UNAVAILABLE", 22f,
+                                            available ? StageUi.Green : StageUi.Red, TextAlignmentOptions.TopRight, FontStyles.Bold);
+        RectTransform rt = tag.rectTransform;
+        rt.anchorMin = new Vector2(1f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.sizeDelta = new Vector2(240f, 34f);
+        rt.anchoredPosition = new Vector2(-22f, -28f);
+
+        if (!available && card.button != null) card.button.interactable = false;
+    }
+
+    private TMP_Text difficultyLabel;
+
+    // A button at the top right of the page: DIFFICULTY: NORMAL. Click to cycle Easy -> Normal -> Hard. It is the same remembered difficulty PLAY sets.
+    private void EnsureDifficultyButton(StagePage p)
+    {
+        if (difficultyLabel != null) return;
+
+        Transform parent = p.card != null ? (Transform)p.card : (p.countLabel != null ? p.countLabel.transform.parent : null);
+        if (parent == null) return;
+
+        Image bg;
+        Button button = StageUi.MakeButton("Difficulty", parent, StageUi.Card, StageUi.CardHot, out bg);
+        bg.rectTransform.anchorMin = new Vector2(1f, 1f);
+        bg.rectTransform.anchorMax = new Vector2(1f, 1f);
+        bg.rectTransform.pivot = new Vector2(1f, 1f);
+        bg.rectTransform.sizeDelta = new Vector2(500f, 64f);
+        bg.rectTransform.anchoredPosition = new Vector2(-40f, -28f);
+
+        difficultyLabel = StageUi.Label("Label", bg.transform, "", 28f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
+        StageUi.Stretch(difficultyLabel.rectTransform);
+
+        button.onClick.AddListener(CycleDifficulty);
+        StageButtonFx fx = bg.GetComponent<StageButtonFx>();
+        if (fx != null) fx.onCancel = Back;
+
+        RefreshDifficultyLabel();
+    }
+
+    /// <summary>The DIFFICULTY button: Easy -> Normal -> Hard -> Easy.</summary>
+    public void CycleDifficulty()
+    {
+        FoeController.Difficulty now = DifficultyRules.Active;
+        FoeController.Difficulty next = now == FoeController.Difficulty.Easy ? FoeController.Difficulty.Normal
+                                      : now == FoeController.Difficulty.Normal ? FoeController.Difficulty.Hard
+                                      : FoeController.Difficulty.Easy;
+        DifficultyRules.Choose(next);
+        RefreshDifficultyLabel();
+    }
+
+    private void RefreshDifficultyLabel()
+    {
+        if (difficultyLabel == null) return;
+        FoeController.Difficulty d = DifficultyRules.Active;
+        string name = d == FoeController.Difficulty.Easy ? "EASY" : d == FoeController.Difficulty.Hard ? "HARD" : "NORMAL";
+        difficultyLabel.text = "DIFFICULTY:  " + name + "   (click to change)";
+        difficultyLabel.color = d == FoeController.Difficulty.Easy ? StageUi.Green : d == FoeController.Difficulty.Hard ? StageUi.Red : StageUi.Blue;
     }
 
     // The scene was saved before the overall-rank text existed and the UI builder doesn't make one, so the field is empty and the readout never
@@ -381,6 +447,12 @@ public class LevelSelectController : MonoBehaviour
     {
         if (loading || entry == null) return;
 
+        if (!PolarityRoomLibrary.IsRoomStageId(entry.id))
+        {
+            Toast("'" + entry.displayName + "' is not available.");
+            return;
+        }
+
         string wanted = catalog != null ? catalog.stageScene : fallbackStageScene;
         string scene = StageUi.ResolveScene(wanted, fallbackStageScene);
         if (scene == null)
@@ -390,9 +462,9 @@ public class LevelSelectController : MonoBehaviour
         }
 
         loading = true;
-        StageSelection.Select(entry.id, entry.mode);
-        PvpMode.Enabled = entry.mode == StageMode.Pvp;
-        if (PvpMode.Enabled) PvpMode.RequireTwoPlayers();
+        StageSelection.Select(entry.id, StageMode.Puzzle);
+        PvpMode.Enabled = false;
+        PolarityRun.ContinuingRun = false;   // a room picked here starts a fresh run (core and score totals back to zero)
         StageUi.FadeAndLoad(this, scene);
     }
 

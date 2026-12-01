@@ -14,10 +14,14 @@ using TMPro;
 /// (tick the other page's checkbox in the Inspector, or use the Show buttons on this component, to edit it). This script only decides which
 /// page is showing and what the buttons do.
 ///
-///   PLAY            Easy / Normal / Hard (the Difficulty Page)  ->  the normal game (Crawler scene). PVP is OFF. The pick is remembered.
-///   LEVEL SELECT    loads the LevelSelect scene on its Level Select page (every Puzzle stage in the catalog). The stages run on the last
-///                   difficulty picked under PLAY, or Medium (Normal) if none was picked yet.
-///   PVP             loads the LevelSelect scene on its PVP Arenas page. PVP always plays on Easy; the remembered difficulty is not touched.
+///   PLAY            Easy / Normal / Hard (the Difficulty Page)  ->  Room 1 of Polarity Shift (a fresh run). The pick is remembered.
+///   STAGE SELECT    loads the LevelSelect scene (every room in the catalog, with its rank). The rooms run on the last difficulty picked,
+///                   or Normal if none was picked yet, and the difficulty can be changed there.
+///   OPTIONS         volume, fullscreen and control hints (PolarityOptions).
+///   CREDITS         the credits text.
+///   QUIT            closes the game (stops Play mode in the editor).
+///
+/// Polarity Shift is single player: there is no PVP button and no PVP page.
 ///
 /// The difficulty rules (trap damage, revive, Hard's "one dies, both die") live in DifficultyRules.
 ///
@@ -37,15 +41,17 @@ using TMPro;
 public class MainMenuController : MonoBehaviour
 {
     [Header("Scenes (must be in Build Settings)")]
-    [Tooltip("The normal game that Easy / Normal / Hard start. Same name the old menu used.")]
-    [SerializeField] private string crawlerScene = "Crawler";
-    [Tooltip("The scene LEVEL SELECT and PVP open. 'Level Select' and 'LevelSelect' are both found, whatever the capitals.")]
+    [Tooltip("(No longer used: PLAY opens the scene that holds the stages, named by the Stage Catalog.) Kept so older saved scenes still load.")]
+    [HideInInspector, SerializeField] private string crawlerScene = "Crawler";
+    [Tooltip("The scene PLAY opens if the Stage Catalog does not name one. 'Puzzle' is found whatever the capitals.")]
+    [SerializeField] private string puzzleScene = "Puzzle";
+    [Tooltip("The scene STAGE SELECT opens. 'Level Select' and 'LevelSelect' are both found, whatever the capitals.")]
     [SerializeField] private string levelSelectScene = "LevelSelect";
 
     [Header("The UI (objects in this scene)")]
     [Tooltip("The Menu Canvas. Filled in for you by Build / Rebuild Menu UI.")]
     [SerializeField] private Canvas canvas;
-    [Tooltip("The first page: title and the PLAY / LEVEL SELECT / PVP buttons.")]
+    [Tooltip("The first page: title and the PLAY / STAGE SELECT / OPTIONS / CREDITS / QUIT buttons.")]
     [SerializeField] private GameObject mainPage;
     [Tooltip("The button that is highlighted when the Main Page opens (keyboard / controller start here).")]
     [SerializeField] private Selectable mainFirstSelected;
@@ -53,31 +59,39 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private GameObject difficultyPage;
     [Tooltip("The button that is highlighted when the Difficulty Page opens.")]
     [SerializeField] private Selectable difficultyFirstSelected;
+    [Tooltip("The Options page.")]
+    [SerializeField] private GameObject optionsPage;
+    [SerializeField] private Selectable optionsFirstSelected;
+    [Tooltip("The Credits page.")]
+    [SerializeField] private GameObject creditsPage;
+    [SerializeField] private Selectable creditsFirstSelected;
+    [SerializeField] private TMP_Text volumeValueLabel;
+    [SerializeField] private TMP_Text fullscreenValueLabel;
+    [SerializeField] private TMP_Text hintsValueLabel;
     [Tooltip("A red line of text for problems such as a scene missing from Build Settings. Hidden until it is needed.")]
     [SerializeField] private TMP_Text toastLabel;
 
-    [Header("Stage counts under the LEVEL SELECT and PVP buttons")]
-    [Tooltip("ON: the small line under LEVEL SELECT and PVP is rewritten from the stage catalog when the menu opens. OFF: it keeps whatever text you typed in the Scene view.")]
+    [Header("Room count under the STAGE SELECT button")]
+    [Tooltip("ON: the small line under STAGE SELECT is rewritten from the stage catalog when the menu opens. OFF: it keeps whatever text you typed in the Scene view.")]
     [SerializeField] private bool updateStageCounts = true;
     [SerializeField] private TMP_Text levelSelectCountLabel;
-    [SerializeField] private TMP_Text pvpCountLabel;
-    [Tooltip("{0} becomes the number of stages.")]
-    [SerializeField] private string levelSelectCountFormat = "{0} puzzle stages";
-    [Tooltip("{0} becomes the number of arenas.")]
-    [SerializeField] private string pvpCountFormat = "2 players  -  {0} arenas";
-    [SerializeField] private string noLevelsText = "No stages found yet";
-    [SerializeField] private string noArenasText = "No arenas found yet";
+    [Tooltip("{0} becomes the number of rooms.")]
+    [SerializeField] private string levelSelectCountFormat = "{0} rooms";
+    [SerializeField] private string noLevelsText = "No rooms found yet";
 
     [Header("Used only when the UI is built or rebuilt")]
     [Tooltip("Draws the game name on the main page. Untick it if the Main_Menu prefab already shows your title. (Once the UI is built, just edit or delete the Title object instead.)")]
     [SerializeField] private bool showTitle = true;
-    [SerializeField] private string gameTitle = "HALFLIGHT";
-    [SerializeField] private string tagline = "LOCAL CO-OP";
-    [Tooltip("A soft blue (Player 1) and orange (Player 2) glow down the two sides of the screen.")]
+    [SerializeField] private string gameTitle = "POLARITY SHIFT";
+    [SerializeField] private string tagline = "SINGLE PLAYER PUZZLE";
+    [Tooltip("The text on the Credits page. Put your own name in.")]
+    [TextArea(4, 10)]
+    [SerializeField] private string creditsText = "POLARITY SHIFT\nA single-player magnetic puzzle game.\n\nDesign, code and art:  YOUR NAME HERE\nBuilt with Unity.\n\nThanks for playing.";
+    [Tooltip("A soft blue (attract) and orange (repel) glow down the two sides of the screen.")]
     [SerializeField] private bool sideGlow = true;
     [SerializeField, HideInInspector] private bool uiBuilt;
 
-    private enum MenuPage { Main, Difficulty }
+    private enum MenuPage { Main, Difficulty, Options, Credits }
 
     private sealed class PageState
     {
@@ -100,7 +114,7 @@ public class MainMenuController : MonoBehaviour
     // ------------------------------------------------------------ for the editor tool
 
     /// <summary>True once the screens exist in the scene (or were built at runtime).</summary>
-    public bool HasUi { get { return mainPage != null && difficultyPage != null; } }
+    public bool HasUi { get { return mainPage != null && difficultyPage != null && optionsPage != null && creditsPage != null; } }
 
     /// <summary>True once the editor has built the UI into this scene at least once, so it is never rebuilt behind your back.</summary>
     public bool UiBuilt { get { return uiBuilt; } }
@@ -114,18 +128,16 @@ public class MainMenuController : MonoBehaviour
     {
         StageCatalog cat = StageCatalog.Load();
         int puzzle = cat != null ? cat.Get(StageMode.Puzzle).Count : 0;
-        int pvp = cat != null ? cat.Get(StageMode.Pvp).Count : 0;
 
         MenuUiBuilder.Options o = new MenuUiBuilder.Options();
         o.bake = bake;
         o.showTitle = showTitle;
-        o.title = gameTitle;
-        o.tagline = tagline;
+        o.title = string.IsNullOrEmpty(gameTitle) || gameTitle == "HALFLIGHT" ? "POLARITY SHIFT" : gameTitle;
+        o.tagline = tagline == "LOCAL CO-OP" ? "SINGLE PLAYER PUZZLE" : tagline;
         o.sideGlow = sideGlow;
         o.puzzleCount = puzzle;
-        o.pvpCount = pvp;
         o.levelSelectSubText = CountText(levelSelectCountFormat, noLevelsText, puzzle);
-        o.pvpSubText = CountText(pvpCountFormat, noArenasText, pvp);
+        o.credits = string.IsNullOrEmpty(creditsText) ? o.credits : creditsText;
         return o;
     }
 
@@ -137,9 +149,15 @@ public class MainMenuController : MonoBehaviour
         mainFirstSelected = refs.mainFirst;
         difficultyPage = refs.difficultyPage;
         difficultyFirstSelected = refs.difficultyFirst;
+        optionsPage = refs.optionsPage;
+        optionsFirstSelected = refs.optionsFirst;
+        creditsPage = refs.creditsPage;
+        creditsFirstSelected = refs.creditsFirst;
+        volumeValueLabel = refs.volumeValue;
+        fullscreenValueLabel = refs.fullscreenValue;
+        hintsValueLabel = refs.hintsValue;
         toastLabel = refs.toast;
         levelSelectCountLabel = refs.levelSelectSub;
-        pvpCountLabel = refs.pvpSub;
         uiBuilt = true;
     }
 
@@ -151,7 +169,9 @@ public class MainMenuController : MonoBehaviour
         Cursor.visible = true;
         Cursor.lockState = CursorLockMode.None;
 
-        // Back on the menu: nothing PVP-ish may leak into the normal game.
+        PolarityOptions.Apply();
+
+        // Back on the menu: nothing PVP-ish may leak into the game (Polarity Shift is single player).
         PvpMode.Enabled = false;
         PvpMode.ResetMatch();
 
@@ -159,7 +179,7 @@ public class MainMenuController : MonoBehaviour
         if (StageSelection.ReturnToStageSelect)
         {
             StageSelection.ReturnToStageSelect = false;
-            if (GoToLevelSelect(StageSelection.Mode == StageMode.Pvp ? StageMode.Pvp : StageMode.Puzzle, true)) return;
+            if (GoToLevelSelect(true)) return;
         }
 
         catalog = StageCatalog.Load();
@@ -169,6 +189,7 @@ public class MainMenuController : MonoBehaviour
 
         RegisterPages();
         RefreshStageCounts();
+        RefreshOptionLabels();
         HookCancel();
         if (toastLabel != null) toastLabel.gameObject.SetActive(false);
 
@@ -177,8 +198,12 @@ public class MainMenuController : MonoBehaviour
 
     private void BuildUiAtRuntime()
     {
-        Debug.LogWarning("MainMenuController: the menu UI isn't in this scene, so it was built in code just now. Select 'Main Menu Controller' and press " +
-                         "'Build / Rebuild Menu UI' in the Inspector to put it in the scene, where you can see and edit it.", this);
+        Debug.LogWarning("MainMenuController: the Polarity Shift menu UI (Options and Credits pages) isn't in this scene, so it was built in code just now. Select " +
+                         "'Main Menu Controller' and press 'Build / Rebuild Menu UI' in the Inspector to put it in the scene, where you can see and edit it.", this);
+
+        // An older baked menu (PLAY / LEVEL SELECT / PVP) may still be in the scene: take it away so two menus don't sit on top of each other.
+        if (canvas != null) Destroy(canvas.gameObject);
+
         ApplyBuiltUi(MenuUiBuilder.BuildMainMenu(this, BuildOptions(false)));
     }
 
@@ -187,6 +212,8 @@ public class MainMenuController : MonoBehaviour
         pages.Clear();
         Register(MenuPage.Main, mainPage, mainFirstSelected);
         Register(MenuPage.Difficulty, difficultyPage, difficultyFirstSelected);
+        Register(MenuPage.Options, optionsPage, optionsFirstSelected);
+        Register(MenuPage.Credits, creditsPage, creditsFirstSelected);
     }
 
     private void Register(MenuPage id, GameObject root, Selectable first)
@@ -203,7 +230,7 @@ public class MainMenuController : MonoBehaviour
         pages[id] = state;
     }
 
-    // Esc / B on any button goes back (only the Difficulty Page has a back to go to).
+    // Esc / B on any button goes back (every page except the Main Page has a back to go to).
     private void HookCancel()
     {
         StageButtonFx[] all = FindObjectsByType<StageButtonFx>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -215,9 +242,7 @@ public class MainMenuController : MonoBehaviour
         if (!updateStageCounts) return;
 
         int puzzle = catalog != null ? catalog.Get(StageMode.Puzzle).Count : 0;
-        int pvp = catalog != null ? catalog.Get(StageMode.Pvp).Count : 0;
         if (levelSelectCountLabel != null) levelSelectCountLabel.text = CountText(levelSelectCountFormat, noLevelsText, puzzle);
-        if (pvpCountLabel != null) pvpCountLabel.text = CountText(pvpCountFormat, noArenasText, pvp);
     }
 
     private static string CountText(string format, string none, int count)
@@ -251,23 +276,54 @@ public class MainMenuController : MonoBehaviour
         Show(MenuPage.Difficulty, false);
     }
 
-    /// <summary>LEVEL SELECT: loads the Level Select scene on its puzzle-stage page.</summary>
+    /// <summary>STAGE SELECT: loads the Level Select scene (the room cards).</summary>
     public void OpenLevelSelect()
     {
-        GoToLevelSelect(StageMode.Puzzle, false);
+        GoToLevelSelect(false);
     }
 
-    /// <summary>PVP: loads the Level Select scene on its PVP-arena page.</summary>
-    public void OpenPvp()
+    /// <summary>OPTIONS: shows the Options page.</summary>
+    public void OpenOptions()
     {
-        GoToLevelSelect(StageMode.Pvp, false);
+        if (loading) return;
+        RefreshOptionLabels();
+        Show(MenuPage.Options, false);
+    }
+
+    /// <summary>CREDITS: shows the Credits page.</summary>
+    public void OpenCredits()
+    {
+        if (loading) return;
+        Show(MenuPage.Credits, false);
+    }
+
+    /// <summary>QUIT: closes the game (in the editor, stops Play mode).</summary>
+    public void QuitGame()
+    {
+        if (loading) return;
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    public void CycleVolume() { PolarityOptions.CycleVolume(); RefreshOptionLabels(); }
+    public void ToggleFullscreen() { PolarityOptions.ToggleFullscreen(); RefreshOptionLabels(); }
+    public void ToggleHints() { PolarityOptions.ToggleHints(); RefreshOptionLabels(); }
+
+    private void RefreshOptionLabels()
+    {
+        if (volumeValueLabel != null) volumeValueLabel.text = PolarityOptions.VolumeText;
+        if (fullscreenValueLabel != null) fullscreenValueLabel.text = PolarityOptions.FullscreenText;
+        if (hintsValueLabel != null) hintsValueLabel.text = PolarityOptions.HintsText;
     }
 
     public void StartEasy() { StartGame(FoeController.Difficulty.Easy); }
     public void StartNormal() { StartGame(FoeController.Difficulty.Normal); }
     public void StartHard() { StartGame(FoeController.Difficulty.Hard); }
 
-    /// <summary>BACK on the Difficulty Page (and Esc / B): back to the Main Page.</summary>
+    /// <summary>BACK on the Difficulty, Options and Credits pages (and Esc / B): back to the Main Page.</summary>
     public void Back()
     {
         if (loading || current == MenuPage.Main) return;
@@ -278,22 +334,38 @@ public class MainMenuController : MonoBehaviour
     {
         if (loading) return;
 
-        string scene = StageUi.ResolveScene(crawlerScene, "Crawler");
+        // PLAY = a fresh run from the first room, on the difficulty just picked.
+        string firstRoom = null;
+        if (catalog != null)
+        {
+            System.Collections.Generic.List<StageCatalog.Entry> rooms = catalog.Get(StageMode.Puzzle);
+            if (rooms.Count > 0) firstRoom = rooms[0].id;
+        }
+        if (firstRoom == null)
+        {
+            Toast("There are no rooms in the Stage Catalog. Open the Puzzle scene, run Polarity Shift > Build Rooms In Open Scene, and save it.");
+            return;
+        }
+
+        string wanted = catalog != null && !string.IsNullOrEmpty(catalog.stageScene) ? catalog.stageScene : puzzleScene;
+        string scene = StageUi.ResolveScene(wanted, puzzleScene, "Puzzle");
         if (scene == null)
         {
-            Toast("The scene '" + crawlerScene + "' is not in Build Settings (File > Build Profiles > Scene List).");
+            Toast("The scene '" + wanted + "' is not in Build Settings (File > Build Profiles > Scene List).");
             return;
         }
 
         loading = true;
-        DifficultyRules.Choose(difficulty);   // runs now, and Level Select will use it later
-        StageSelection.Clear();
+        DifficultyRules.Choose(difficulty);   // runs now, and Stage Select will use it later
         PvpMode.Enabled = false;
+        PolarityRun.ResetRun();
+        PolarityRun.ContinuingRun = false;
+        StageSelection.Select(firstRoom, StageMode.Puzzle);
         StageUi.FadeAndLoad(this, scene);
     }
 
     // Returns true if the scene is being loaded.
-    private bool GoToLevelSelect(StageMode mode, bool immediately)
+    private bool GoToLevelSelect(bool immediately)
     {
         if (loading) return true;
 
@@ -306,11 +378,10 @@ public class MainMenuController : MonoBehaviour
 
         loading = true;
 
-        // PVP is always Easy (the remembered difficulty is not touched). Level Select runs on the last difficulty picked, Medium if none was.
-        if (mode == StageMode.Pvp) DifficultyRules.UseForPvp();
-        else DifficultyRules.UseForLevelSelect();
+        // Stage Select runs on the last difficulty picked under PLAY, Normal if none was (and the difficulty can be changed on that screen).
+        DifficultyRules.UseForLevelSelect();
 
-        StageSelection.RequestBrowse(mode);
+        StageSelection.RequestBrowse(StageMode.Puzzle);
         if (immediately) UnityEngine.SceneManagement.SceneManager.LoadScene(scene);
         else StageUi.FadeAndLoad(this, scene);
         return true;

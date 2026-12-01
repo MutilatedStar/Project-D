@@ -30,15 +30,16 @@ public static class MenuUiBuilder
         public Sprite glowRight;
 
         public bool showTitle = true;
-        public string title = "HALFLIGHT";
-        public string tagline = "LOCAL CO-OP";
+        public string title = "POLARITY SHIFT";
+        public string tagline = "SINGLE PLAYER PUZZLE";
         public bool sideGlow = true;
 
-        /// <summary>Text for the small line under LEVEL SELECT and PVP on the main page, and the stage counts shown on the stage pages.</summary>
-        public string levelSelectSubText = "No stages found yet";
-        public string pvpSubText = "No arenas found yet";
+        /// <summary>Text for the small line under STAGE SELECT on the main page, and the room count shown on the stage page.</summary>
+        public string levelSelectSubText = "No rooms found yet";
         public int puzzleCount;
-        public int pvpCount;
+
+        /// <summary>The text on the Credits page.</summary>
+        public string credits = "POLARITY SHIFT\nA single-player magnetic puzzle game.\n\nDesign, code and art:  YOUR NAME HERE\nBuilt with Unity.\n\nThanks for playing.";
     }
 
     public sealed class MainMenuRefs
@@ -46,10 +47,16 @@ public static class MenuUiBuilder
         public Canvas canvas;
         public GameObject mainPage;
         public GameObject difficultyPage;
+        public GameObject optionsPage;
+        public GameObject creditsPage;
         public Selectable mainFirst;
         public Selectable difficultyFirst;
+        public Selectable optionsFirst;
+        public Selectable creditsFirst;
         public TMP_Text levelSelectSub;
-        public TMP_Text pvpSub;
+        public TMP_Text volumeValue;
+        public TMP_Text fullscreenValue;
+        public TMP_Text hintsValue;
         public TMP_Text toast;
     }
 
@@ -70,13 +77,12 @@ public static class MenuUiBuilder
     {
         public Canvas canvas;
         public StagePageRefs levelSelect;
-        public StagePageRefs pvp;
         public TMP_Text toast;
     }
 
     // ------------------------------------------------------------ main menu
 
-    /// <summary>The Menu Canvas with the main page (title + PLAY / LEVEL SELECT / PVP) and the difficulty page.</summary>
+    /// <summary>The Menu Canvas with the main page (title + PLAY / STAGE SELECT / OPTIONS / CREDITS / QUIT), the difficulty page, the options page and the credits page.</summary>
     public static MainMenuRefs BuildMainMenu(MainMenuController c, Options o)
     {
         MainMenuRefs r = new MainMenuRefs();
@@ -91,33 +97,33 @@ public static class MenuUiBuilder
         RectTransform main = NewPage(root, "Main Page", true);
         r.mainPage = main.gameObject;
 
-        float firstButtonY = o.showTitle ? 280f : 70f;
+        float firstButtonY = o.showTitle ? 260f : 60f;
         Image card = StageUi.Img("Card", main, StageUi.Panel, StageUi.Rounded, true);
-        StageUi.Center(card.rectTransform, new Vector2(720f, firstButtonY + 400f), Vector2.zero);
+        StageUi.Center(card.rectTransform, new Vector2(900f, firstButtonY + 5f * 120f + 40f), Vector2.zero);
 
         if (o.showTitle)
         {
-            TextMeshProUGUI title = StageUi.Label("Title", card.transform, o.title, 104f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold);
+            TextMeshProUGUI title = StageUi.Label("Title", card.transform, o.title, 84f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold);
             title.enableVertexGradient = true;
-            title.colorGradient = new VertexGradient(StageUi.Blue, StageUi.Orange, StageUi.Blue, StageUi.Orange);
+            title.colorGradient = new VertexGradient(StageUi.Blue, StageUi.Orange, StageUi.Blue, StageUi.Orange);   // attract blue / repel orange
             title.characterSpacing = 8f;
-            StageUi.Top(title.rectTransform, new Vector2(680f, 130f), 56f);
+            StageUi.Top(title.rectTransform, new Vector2(860f, 110f), 50f);
 
             TextMeshProUGUI sub = StageUi.Label("Tagline", card.transform, o.tagline, 28f, StageUi.TextDim, TextAlignmentOptions.Center, FontStyles.Bold);
             sub.characterSpacing = 18f;
-            StageUi.Top(sub.rectTransform, new Vector2(680f, 40f), 195f);
+            StageUi.Top(sub.rectTransform, new Vector2(860f, 40f), 170f);
         }
 
         TMP_Text ignored;
         Button play = MenuButton(card.transform, "PLAY", "Easy  /  Normal  /  Hard", StageUi.Blue, firstButtonY, c.OpenDifficulty, o, out ignored);
         TMP_Text levelSub;
-        MenuButton(card.transform, "LEVEL SELECT", o.levelSelectSubText, StageUi.Violet, firstButtonY + 120f, c.OpenLevelSelect, o, out levelSub);
-        TMP_Text pvpSub;
-        MenuButton(card.transform, "PVP", o.pvpSubText, StageUi.Orange, firstButtonY + 240f, c.OpenPvp, o, out pvpSub);
+        MenuButton(card.transform, "STAGE SELECT", o.levelSelectSubText, StageUi.Violet, firstButtonY + 120f, c.OpenLevelSelect, o, out levelSub);
+        MenuButton(card.transform, "OPTIONS", "Volume, fullscreen, control hints", StageUi.Green, firstButtonY + 240f, c.OpenOptions, o, out ignored);
+        MenuButton(card.transform, "CREDITS", "Who made this", StageUi.Orange, firstButtonY + 360f, c.OpenCredits, o, out ignored);
+        MenuButton(card.transform, "QUIT", "Close the game", StageUi.Red, firstButtonY + 480f, c.QuitGame, o, out ignored);
 
         r.mainFirst = play;
         r.levelSelectSub = levelSub;
-        r.pvpSub = pvpSub;
 
         // ---- difficulty page
         RectTransform diff = NewPage(root, "Difficulty Page", true);
@@ -130,20 +136,82 @@ public static class MenuUiBuilder
         header.characterSpacing = 6f;
         StageUi.Top(header.rectTransform, new Vector2(1200f, 80f), 36f);
 
-        Button easy = OptionCard(dcard.transform, "EASY", "Foes hit softer and arrive slower. A good way to learn the rooms. Lower score.",
+        Button easy = OptionCard(dcard.transform, "EASY", "Half damage, half score. Energy cores are optional and the exit hatch starts unlocked.",
                                  StageUi.Green, -410f, c.StartEasy, o);
-        OptionCard(dcard.transform, "NORMAL", "The intended game. Balanced damage, foes and score.",
+        OptionCard(dcard.transform, "NORMAL", "The intended puzzle. Normal damage and score. Collect the core to unlock the hatch.",
                    StageUi.Blue, 0f, c.StartNormal, o);
-        OptionCard(dcard.transform, "HARD", "Foes hit harder and swarm faster. Higher score for every kill.",
+        OptionCard(dcard.transform, "HARD", "Double damage, double score. After 3 minutes in a room: danger mode, 4x damage, red robot.",
                    StageUi.Red, 410f, c.StartHard, o);
         BackButton(dcard.transform, c.Back, o);
         r.difficultyFirst = easy;
 
-        // The page that is not being edited starts switched off, so the two don't sit on top of each other in the Scene view.
+        // ---- options page
+        RectTransform opt = NewPage(root, "Options Page", true);
+        r.optionsPage = opt.gameObject;
+
+        Image ocard = StageUi.Img("Card", opt, StageUi.Panel, StageUi.Rounded, true);
+        StageUi.Center(ocard.rectTransform, new Vector2(1100f, 700f), Vector2.zero);
+
+        TextMeshProUGUI oheader = StageUi.Label("Header", ocard.transform, "OPTIONS", 60f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
+        oheader.characterSpacing = 6f;
+        StageUi.Top(oheader.rectTransform, new Vector2(900f, 80f), 36f);
+
+        Button volume = ToggleRow(ocard.transform, "VOLUME", 150f, StageUi.Blue, c.CycleVolume, o, out r.volumeValue);
+        ToggleRow(ocard.transform, "FULLSCREEN", 280f, StageUi.Violet, c.ToggleFullscreen, o, out r.fullscreenValue);
+        ToggleRow(ocard.transform, "CONTROL HINTS", 410f, StageUi.Orange, c.ToggleHints, o, out r.hintsValue);
+        BackButton(ocard.transform, c.Back, o);
+        r.optionsFirst = volume;
+
+        // ---- credits page
+        RectTransform cred = NewPage(root, "Credits Page", true);
+        r.creditsPage = cred.gameObject;
+
+        Image ccard = StageUi.Img("Card", cred, StageUi.Panel, StageUi.Rounded, true);
+        StageUi.Center(ccard.rectTransform, new Vector2(1100f, 700f), Vector2.zero);
+
+        TextMeshProUGUI cheader = StageUi.Label("Header", ccard.transform, "CREDITS", 60f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
+        cheader.characterSpacing = 6f;
+        StageUi.Top(cheader.rectTransform, new Vector2(900f, 80f), 36f);
+
+        TextMeshProUGUI body = StageUi.Label("Credits Text", ccard.transform, o.credits, 34f, StageUi.Text, TextAlignmentOptions.Top);
+        body.overflowMode = TextOverflowModes.Overflow;
+        body.lineSpacing = 12f;
+        StageUi.Top(body.rectTransform, new Vector2(960f, 430f), 140f);
+        r.creditsFirst = BackButton(ccard.transform, c.Back, o);
+
+        // The pages that are not being edited start switched off, so they don't sit on top of each other in the Scene view.
         diff.gameObject.SetActive(false);
+        opt.gameObject.SetActive(false);
+        cred.gameObject.SetActive(false);
 
         BuildHintAndToast(root, out r.toast);
         return r;
+    }
+
+    /// <summary>A wide button with the setting's name on the left and its current value on the right (the value text is returned so the menu can update it).</summary>
+    private static Button ToggleRow(Transform parent, string text, float y, Color accent, UnityAction onClick, Options o, out TMP_Text valueLabel)
+    {
+        Image bg;
+        Button button = StageUi.MakeButton(text, parent, StageUi.Card, StageUi.CardHot, out bg);
+        StageUi.Top(bg.rectTransform, new Vector2(860f, 100f), y);
+
+        Image bar = StageUi.Img("Accent", bg.transform, accent, StageUi.Rounded, true);
+        bar.rectTransform.anchorMin = new Vector2(0f, 0f);
+        bar.rectTransform.anchorMax = new Vector2(0f, 1f);
+        bar.rectTransform.pivot = new Vector2(0f, 0.5f);
+        bar.rectTransform.sizeDelta = new Vector2(12f, -28f);
+        bar.rectTransform.anchoredPosition = new Vector2(16f, 0f);
+
+        TextMeshProUGUI label = StageUi.Label("Label", bg.transform, text, 40f, StageUi.Text, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+        label.characterSpacing = 4f;
+        Fill(label.rectTransform, new Vector2(0f, 0f), new Vector2(0.6f, 1f), new Vector2(50f, 0f), new Vector2(0f, 0f));
+
+        TextMeshProUGUI value = StageUi.Label("Value", bg.transform, "", 40f, accent, TextAlignmentOptions.MidlineRight, FontStyles.Bold);
+        Fill(value.rectTransform, new Vector2(0.5f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(-34f, 0f));
+
+        Wire(button, onClick, o);
+        valueLabel = value;
+        return button;
     }
 
     private static Button MenuButton(Transform parent, string text, string sub, Color accent, float y, UnityAction onClick, Options o, out TMP_Text subLabel)
@@ -209,11 +277,8 @@ public static class MenuUiBuilder
 
         BuildBackdrop(root, o);
 
-        r.levelSelect = BuildStagePage(root, "Level Select Page", "LEVEL SELECT", StageUi.Violet, false, o.puzzleCount, c, o);
-        r.pvp = BuildStagePage(root, "Pvp Page", "PVP ARENAS", StageUi.Orange, true, o.pvpCount, c, o);
-
-        // Only one page is shown at a time. Tick / untick the page objects in the Hierarchy (or use the buttons on Level Select Controller) to edit the other.
-        r.pvp.page.SetActive(false);
+        r.levelSelect = BuildStagePage(root, "Level Select Page", "STAGE SELECT", StageUi.Violet, false, o.puzzleCount, c, o);
+        // (Polarity Shift is single player: there is no PVP page.)
 
         BuildHintAndToast(root, out r.toast);
         return r;
@@ -235,7 +300,7 @@ public static class MenuUiBuilder
         header.characterSpacing = 6f;
         StageUi.Top(header.rectTransform, new Vector2(1200f, 80f), 28f);
 
-        TextMeshProUGUI count = StageUi.Label("Count", card.transform, sampleCount == 1 ? "1 stage" : sampleCount + " stages", 26f, accent,
+        TextMeshProUGUI count = StageUi.Label("Count", card.transform, sampleCount == 1 ? "1 room" : sampleCount + " rooms", 26f, accent,
                                               TextAlignmentOptions.Center, FontStyles.Bold);
         count.characterSpacing = 8f;
         StageUi.Top(count.rectTransform, new Vector2(600f, 36f), 100f);
@@ -265,7 +330,7 @@ public static class MenuUiBuilder
 
         // Shown instead of the cards when the catalog has no stage of this kind (switched off here, so it isn't in the way).
         TextMeshProUGUI empty = StageUi.Label("Empty Message", card.transform,
-            "No stages found.\nOpen the Puzzle scene, add Stage Definition objects, and save it\n(or use Tools > Stages > Rebuild Stage Catalog From Open Scene).",
+            "No rooms found.\nOpen the Puzzle scene, run Polarity Shift > Build Rooms In Open Scene, and save it\n(or use Tools > Stages > Rebuild Stage Catalog From Open Scene).",
             28f, StageUi.TextDim, TextAlignmentOptions.Center);
         empty.overflowMode = TextOverflowModes.Overflow;
         StageUi.Center(empty.rectTransform, new Vector2(1200f, 200f), new Vector2(0f, 10f));
