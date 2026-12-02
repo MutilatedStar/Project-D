@@ -1,0 +1,276 @@
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// Polarity Shift > Build Rooms In Open Scene
+///
+/// Open the Puzzle scene (the one with the Stage Launcher), run this once, and it:
+///   1. creates (or repairs) the five room objects under "Stages": Intake Bay, Cable Run, Pillar Hall, Live Wire Junction, Reactor Core. Each gets a Stage Definition
+///      (Puzzle, in order, with its id, name and objective), a Polarity Room, and a "P1 Spawn" child at the robot's start tile;
+///   2. offers to remove the old stage objects (any PVP arena, and the old dungeon test stage), because Polarity Shift is single player;
+///   3. sets the Stage Launcher's Test Stage Id to Intake Bay, so pressing Play in this scene starts in Room 1;
+///   4. makes sure the Mainmenu, LevelSelect and Puzzle scenes are in Build Settings;
+///   5. saves the scene, which rebuilds the Stage Catalog the menus read.
+/// It is safe to run again: it finds the rooms it already made and only fixes them. The rooms' contents (walls, crates, plates...) are NOT stored in the scene: each
+/// room builds itself from its map in PolarityRoomLibrary when the game starts, so editing a map never needs this tool again.
+///
+/// Polarity Shift > Check Open Scene reports missing scripts and anything the five rooms need that is not there.
+/// </summary>
+public static class PolarityRoomBuilder
+{
+    // Rooms sit far from the old dungeon and from each other (each room is at most 30 tiles wide).
+    private const float RoomX = 400f;
+    private const float RoomY = 400f;
+    private const float RoomStep = 60f;
+
+    private static readonly string[] RequiredScenes = { "Mainmenu", "LevelSelect", "Puzzle" };
+
+    [MenuItem("Polarity Shift/Build Rooms In Open Scene")]
+    public static void BuildRooms()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        StageLauncher launcher = PolarityFind.First<StageLauncher>();
+        if (launcher == null || launcher.gameObject.scene != scene)
+        {
+            EditorUtility.DisplayDialog("Polarity Shift", "Open the Puzzle scene first (the one with the Stage Launcher), then run this again.", "OK");
+            return;
+        }
+
+        // ---- old stages
+        List<StageDefinition> old = new List<StageDefinition>();
+        StageDefinition[] every = Resources.FindObjectsOfTypeAll<StageDefinition>();
+        for (int i = 0; i < every.Length; i++)
+        {
+            StageDefinition d = every[i];
+            if (d == null || !d.gameObject.scene.IsValid() || d.gameObject.scene != scene) continue;
+            if (d.GetComponent<PolarityRoom>() != null) continue;
+            old.Add(d);
+        }
+
+        if (old.Count > 0)
+        {
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < old.Count; i++) names.Append("  - ").Append(old[i].Title).Append(old[i].mode == StageMode.Pvp ? "  (PVP arena)" : "  (puzzle stage)").Append('\n');
+
+            bool remove = EditorUtility.DisplayDialog("Polarity Shift",
+                "These stage objects are not Polarity Shift rooms:\n\n" + names +
+                "\nPolarity Shift is single player with five rooms. Remove them from the scene?\n" +
+                "(Only the Stage objects are deleted, not the dungeon around them. Ctrl+Z undoes it.)",
+                "Remove them", "Keep them");
+
+            if (remove)
+            {
+                for (int i = 0; i < old.Count; i++) Undo.DestroyObjectImmediate(old[i].gameObject);
+            }
+        }
+
+        // ---- the five rooms
+        Transform stagesRoot = FindOrCreateStagesRoot(scene);
+        for (int n = 1; n <= PolarityRoomLibrary.Count; n++) BuildOne(stagesRoot, n);
+
+        // ---- Stage Launcher test id: Play in this scene starts in Room 1
+        SerializedObject so = new SerializedObject(launcher);
+        SerializedProperty test = so.FindProperty("testStageId");
+        if (test != null) { test.stringValue = PolarityRoomLibrary.StageIdFor(1); so.ApplyModifiedProperties(); }
+
+        int added = EnsureBuildScenes();
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);   // saving rebuilds the Stage Catalog (StageCatalogSync)
+
+        EditorUtility.DisplayDialog("Polarity Shift",
+            "The five rooms are in the scene and the Stage Catalog was rebuilt.\n" +
+            (added > 0 ? "\n" + added + " scene(s) were added to Build Settings." : "") +
+            "\n\nPress Play in this scene to start in Room 1, or start from the Main Menu scene.\n" +
+            "Then run Polarity Shift > Check Open Scene for a health report.", "OK");
+    }
+
+    private static Transform FindOrCreateStagesRoot(Scene scene)
+    {
+        GameObject[] roots = scene.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++)
+        {
+            if (roots[i].name == "Stages") return roots[i].transform;
+        }
+        GameObject go = new GameObject("Stages");
+        Undo.RegisterCreatedObjectUndo(go, "Create Stages");
+        return go.transform;
+    }
+
+    private static void BuildOne(Transform stagesRoot, int number)
+    {
+        PolarityRoomLayout layout = PolarityRoomLibrary.Get(number);
+
+        // reuse the object if a room with this number already exists
+        GameObject go = null;
+        PolarityRoom[] rooms = stagesRoot.GetComponentsInChildren<PolarityRoom>(true);
+        for (int i = 0; i < rooms.Length; i++)
+        {
+            SerializedObject r = new SerializedObject(rooms[i]);
+            if (r.FindProperty("roomNumber").intValue == number) { go = rooms[i].gameObject; break; }
+        }
+        if (go == null)
+        {
+            go = new GameObject(layout.Name);
+            Undo.RegisterCreatedObjectUndo(go, "Create " + layout.Name);
+            go.transform.SetParent(stagesRoot, false);
+        }
+
+        go.name = layout.Name;
+        go.transform.position = new Vector3(RoomX + (number - 1) * RoomStep, RoomY, 0f);
+
+        StageDefinition def = go.GetComponent<StageDefinition>();
+        if (def == null) def = Undo.AddComponent<StageDefinition>(go);
+        def.mode = StageMode.Puzzle;
+        def.order = number;
+        def.displayName = layout.Name;
+        def.stageId = PolarityRoomLibrary.StageIdFor(number);
+        def.description = layout.Objective;
+
+        PolarityRoom room = go.GetComponent<PolarityRoom>();
+        if (room == null) room = Undo.AddComponent<PolarityRoom>(go);
+        SerializedObject ro = new SerializedObject(room);
+        ro.FindProperty("roomNumber").intValue = number;
+        ro.ApplyModifiedProperties();
+
+        // P1 Spawn on the robot's start tile (the map's P)
+        Vector2 start = StartTileWorld(layout, go.transform.position);
+        Transform spawn = go.transform.Find("P1 Spawn");
+        if (spawn == null)
+        {
+            GameObject sp = new GameObject("P1 Spawn");
+            Undo.RegisterCreatedObjectUndo(sp, "Create spawn");
+            sp.transform.SetParent(go.transform, false);
+            spawn = sp.transform;
+        }
+        spawn.position = new Vector3(start.x, start.y, 0f);
+        def.player1Spawn = spawn;
+        def.player2Spawn = null;   // single player
+
+        EditorUtility.SetDirty(def);
+        EditorUtility.SetDirty(go);
+    }
+
+    private static Vector2 StartTileWorld(PolarityRoomLayout layout, Vector2 origin)
+    {
+        for (int y = 0; y < layout.Rows.Length; y++)
+        {
+            int x = layout.Rows[y].IndexOf('P');
+            if (x >= 0) return origin + new Vector2(x + 0.5f, -(y + 0.5f));
+        }
+        return origin + new Vector2(1.5f, -1.5f);
+    }
+
+    private static int EnsureBuildScenes()
+    {
+        List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+        int added = 0;
+        for (int i = 0; i < RequiredScenes.Length; i++)
+        {
+            string name = RequiredScenes[i];
+            bool present = false;
+            for (int k = 0; k < scenes.Count; k++)
+            {
+                if (System.IO.Path.GetFileNameWithoutExtension(scenes[k].path) == name) { present = true; break; }
+            }
+            if (present) continue;
+
+            string[] guids = AssetDatabase.FindAssets(name + " t:Scene");
+            for (int g = 0; g < guids.Length; g++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[g]);
+                if (System.IO.Path.GetFileNameWithoutExtension(path) != name) continue;
+                scenes.Add(new EditorBuildSettingsScene(path, true));
+                added++;
+                break;
+            }
+        }
+        if (added > 0) EditorBuildSettings.scenes = scenes.ToArray();
+        return added;
+    }
+
+    // ------------------------------------------------------------ the checker
+
+    [MenuItem("Polarity Shift/Check Open Scene")]
+    public static void CheckScene()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        StringBuilder report = new StringBuilder();
+        int problems = 0;
+
+        // missing scripts
+        int missing = 0;
+        List<string> where = new List<string>();
+        GameObject[] roots = scene.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++) CountMissing(roots[i], "", ref missing, where);
+        if (missing > 0)
+        {
+            problems++;
+            report.Append("MISSING SCRIPTS: ").Append(missing).Append(" component(s) point at a script that no longer matches (first ones: ");
+            for (int i = 0; i < where.Count && i < 8; i++) report.Append(where[i]).Append(i < where.Count - 1 && i < 7 ? ", " : "");
+            report.Append("). Run tools/remap_script_guids.py (see the testing report) or re-add those components.\n");
+        }
+
+        // rooms
+        for (int n = 1; n <= PolarityRoomLibrary.Count; n++)
+        {
+            PolarityRoomLayout layout = PolarityRoomLibrary.Get(n);
+            StageDefinition d = StageDefinition.Find(PolarityRoomLibrary.StageIdFor(n));
+            if (d == null)
+            {
+                // StageDefinition.All only fills in play mode, so look through the scene as well
+                StageDefinition[] every = Resources.FindObjectsOfTypeAll<StageDefinition>();
+                for (int i = 0; i < every.Length && d == null; i++)
+                {
+                    if (every[i] != null && every[i].gameObject.scene == scene && every[i].Id == PolarityRoomLibrary.StageIdFor(n)) d = every[i];
+                }
+            }
+            if (d == null) { problems++; report.Append("Room ").Append(n).Append(" (").Append(layout.Name).Append(") is not in this scene.\n"); continue; }
+            if (d.GetComponent<PolarityRoom>() == null) { problems++; report.Append("Room ").Append(n).Append(" has no Polarity Room component.\n"); }
+            if (d.player1Spawn == null) { problems++; report.Append("Room ").Append(n).Append(" has no P1 Spawn.\n"); }
+            if (d.mode != StageMode.Puzzle) { problems++; report.Append("Room ").Append(n).Append(" is not set to Puzzle.\n"); }
+        }
+
+        // extra stages
+        StageDefinition[] all = Resources.FindObjectsOfTypeAll<StageDefinition>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] == null || all[i].gameObject.scene != scene) continue;
+            if (all[i].GetComponent<PolarityRoom>() != null) continue;
+            problems++;
+            report.Append("Extra stage '").Append(all[i].Title).Append(all[i].mode == StageMode.Pvp ? "' is a PVP arena (the game is single player)." : "' is not one of the five rooms (Stage Select shows it as UNAVAILABLE).").Append('\n');
+        }
+
+        if (PolarityFind.First<StageLauncher>() == null) { problems++; report.Append("There is no Stage Launcher in this scene.\n"); }
+        if (PolarityFind.First<FloorController>() == null) { problems++; report.Append("There is no Floor Controller in this scene (LevelResults needs it).\n"); }
+
+        // build settings
+        for (int i = 0; i < RequiredScenes.Length; i++)
+        {
+            bool found = false;
+            for (int k = 0; k < EditorBuildSettings.scenes.Length; k++)
+            {
+                if (System.IO.Path.GetFileNameWithoutExtension(EditorBuildSettings.scenes[k].path) == RequiredScenes[i]) { found = true; break; }
+            }
+            if (!found) { problems++; report.Append("Scene '").Append(RequiredScenes[i]).Append("' is not in Build Settings.\n"); }
+        }
+
+        if (problems == 0) report.Append("Nothing wrong found: five rooms present, spawn points set, no missing scripts, scenes in Build Settings.");
+        Debug.Log("Polarity Shift check of '" + scene.name + "':\n" + report);
+        EditorUtility.DisplayDialog("Polarity Shift - check", report.ToString(), "OK");
+    }
+
+    private static void CountMissing(GameObject go, string path, ref int missing, List<string> where)
+    {
+        string here = path.Length == 0 ? go.name : path + "/" + go.name;
+        int n = GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(go);
+        if (n > 0) { missing += n; where.Add(here + " x" + n); }
+        for (int i = 0; i < go.transform.childCount; i++) CountMissing(go.transform.GetChild(i).gameObject, here, ref missing, where);
+    }
+}
+#endif

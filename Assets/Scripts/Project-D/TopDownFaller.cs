@@ -541,7 +541,11 @@ namespace Cainos.PixelArtTopDown_Basic
                     Collider2D c = overlaps[i];
                     if (c == null || c.transform.IsChildOf(transform)) continue;
                     if (surfaceKnown && IsSurface(c, surface)) continue;
-                    if (world.HasTilemaps && world.LevelOfTilemap(c) > level) continue;   // the cliff of a higher level is a wall for the level below it, not for us
+                    if (world.HasTilemaps)
+                    {
+                        int edgeLevel = world.LevelOfTilemap(c);
+                        if (edgeLevel >= 0 && (edgeLevel > level || !world.ShouldCollide(level, edgeLevel, false))) continue;   // the edge of a level is no obstacle to landing
+                    }
                     return true;
                 }
             }

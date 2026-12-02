@@ -1,0 +1,451 @@
+using System;
+using System.Collections.Generic;
+using System.Collections;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Ilumisoft.HealthSystem;
+
+/// <summary>
+/// ONE POLARITY SHIFT ROOM. Put it on the same object as that room's StageDefinition (the Polarity Shift > Build Rooms tool does this for all five).
+/// The stage system stays in charge of the room list, the stage-select cards, the spawn point and the saved ranks; this adds what a room needs to PLAY:
+///
+///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): backdrop, floor, walls
+///             (merged into one smooth composite collider so crates never snag on tile seams), bevelled corners, crates, plates, the barrier door, core, hatch,
+///             charger, electric floor and arrow traps. The other rooms stay empty.
+///   WIRE      It gives the robot the magnetic pulse and the battery drain (HealthDrain), opens the HUD, and switches the old chasing-foe spawner OFF
+///             (Polarity Shift has no chasing enemies; hazards are fixed).
+///   RESTART   Backspace, or Retry on the Lights Out screen: the whole room is destroyed and rebuilt from the map, so crates are home, the plate and door are reset,
+///             the core is back, arrows in flight are gone and nothing can be left over. Health and position reset; this attempt's score and cores are taken back.
+///   FINISH    The exit hatch calls CompleteRoom: completion points, then the EXISTING LevelResults screen (rank + saved best), then the next room (a scene reload
+///             with the next stage picked, so every room starts from a clean scene) or, after Reactor Core, the run summary.
+///   HARD      After three minutes in a room on Hard, danger mode switches on (DifficultyRules.SetDanger): hazard damage goes to 4x and the robot turns red.
+/// </summary>
+[DisallowMultipleComponent]
+[AddComponentMenu("Stages/Polarity Room")]
+public class PolarityRoom : MonoBehaviour
+{
+    public static readonly List<PolarityRoom> All = new List<PolarityRoom>();
+
+    /// <summary>The room being played right now (null if none built).</summary>
+    public static PolarityRoom Current { get; private set; }
+
+    [SerializeField, Range(1, 5)] private int roomNumber = 1;
+
+    public int RoomNumber { get { return roomNumber; } }
+    public string RoomName { get { return layout != null ? layout.Name : name; } }
+    public string Objective { get { return layout != null ? layout.Objective : ""; } }
+    public StageDefinition Stage { get { return stage; } }
+
+    /// <summary>Energy cores in this room.</summary>
+    public int CoreCount { get; private set; }
+
+    /// <summary>Cores the hatch needs: all of them on Normal and Hard, none on Easy.</summary>
+    public int RequiredCores { get { return DifficultyRules.CoresRequired ? CoreCount : 0; } }
+
+    public bool Completing { get; private set; }
+
+    /// <summary>Where the robot starts, in world space.</summary>
+    public Vector2 StartWorld { get; private set; }
+
+    private StageDefinition stage;
+    private PolarityRoomLayout layout;
+    private GameObject contents;
+    private HealthDrain drain;
+    private string[] rows;
+    private int gridW, gridH;
+    private bool wasLightsOut;
+    private bool dangerShown;
+    private int scoreAtStart;
+
+    // ------------------------------------------------------------ lifecycle
+
+    private void Awake()
+    {
+        stage = GetComponent<StageDefinition>();
+        layout = PolarityRoomLibrary.Get(roomNumber);
+        if (!All.Contains(this)) All.Add(this);
+    }
+
+    private void OnDestroy()
+    {
+        All.Remove(this);
+        if (Current == this) Current = null;
+    }
+
+    private IEnumerator Start()
+    {
+        if (!IsSelected()) yield break;
+
+        PolarityOptions.Apply();
+        Current = this;
+
+        // Single player: only Player 1 takes damage, earns score and counts towards winning or losing (a leftover Player 2 object, if the scene has one, is ignored).
+        CoopRules.SinglePlayerMode = true;
+        CoopRules.SinglePlayerTarget = 1;
+        if (!PolarityRun.ContinuingRun) PolarityRun.ResetRun();
+        PolarityRun.ContinuingRun = false;
+
+        SilenceChasingFoes();
+        Build();
+
+        // The robot appears a moment after the scene opens (StageLauncher also waits for it).
+        float waited = 0f;
+        while (PolarityPlayer.Current == null && waited < 3f)
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
+        AttachPlayerSystems();
+        PolarityRun.BeginRoom();
+        scoreAtStart = CoopScore.Earned(1);
+        PolarityHud.EnsureExists();
+
+        // StageLauncher puts the robot on the stage's spawn point when a stage was picked. With nothing picked (Play pressed in the scene) it does not, so do it here.
+        if (!StageSelection.HasSelection) MovePlayerToStart(PolarityPlayer.Current);
+    }
+
+    private bool IsSelected()
+    {
+        if (StageSelection.HasSelection) return stage != null && stage.Id == StageSelection.StageId;
+
+        PolarityRoom first = null;
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] != null && (first == null || All[i].roomNumber < first.roomNumber)) first = All[i];
+        }
+        return first == this;
+    }
+
+    private void Update()
+    {
+        if (Current != this) return;
+
+        // Retry on the Lights Out screen puts the robot back by itself; the room has to be put back too.
+        bool lightsOut = LightsOutScreen.IsActive;
+        if (wasLightsOut && !lightsOut && !Completing) RestartRoom();
+        wasLightsOut = lightsOut;
+
+        if (Completing) return;
+
+        CoopHealth player = PolarityPlayer.Current;
+        if (player != null && player.IsAlive && !PolarityInput.Blocked && PolarityInput.RestartPressed()) RestartRoom();
+
+        // Hard: danger mode after three minutes in the room.
+        if (DifficultyRules.Active == FoeController.Difficulty.Hard && !DifficultyRules.DangerMode && PolarityRun.RoomSeconds >= DifficultyRules.DangerDelaySeconds)
+        {
+            DifficultyRules.SetDanger(true);
+            PolarityHud.Toast("DANGER MODE - 4x DAMAGE");
+        }
+
+        bool danger = DifficultyRules.DangerMode;
+        if (danger != dangerShown)
+        {
+            dangerShown = danger;
+            PolarityDangerTint.Apply(player, danger);
+        }
+    }
+
+    // ------------------------------------------------------------ robot and foes
+
+    private void SilenceChasingFoes()
+    {
+        FoeSpawner spawner = PolarityFind.First<FoeSpawner>();
+        if (spawner == null) return;
+        spawner.ClearFoes();
+        spawner.enabled = false;
+    }
+
+    private void AttachPlayerSystems()
+    {
+        CoopHealth player = PolarityPlayer.Current;
+        if (player == null)
+        {
+            Debug.LogWarning("PolarityRoom: no player was found in the scene, so the magnetic pulse and the battery drain were not added.", this);
+            return;
+        }
+
+        if (player.GetComponent<MagneticPulse>() == null) player.gameObject.AddComponent<MagneticPulse>();
+
+        drain = player.GetComponent<HealthDrain>();
+        if (drain == null) drain = player.gameObject.AddComponent<HealthDrain>();
+        drain.Configure(Mathf.Max(player.MaxHealth, 1f) * layout.DrainFractionPerSecond, 1f, 3f);
+        drain.DrainEnabled = true;
+    }
+
+    private void MovePlayerToStart(CoopHealth player)
+    {
+        if (player == null) return;
+
+        Vector3 spot = new Vector3(StartWorld.x, StartWorld.y, player.transform.position.z);
+        Rigidbody2D body = player.GetComponent<Rigidbody2D>();
+        if (body == null) body = player.GetComponentInParent<Rigidbody2D>();
+        if (body != null)
+        {
+            body.position = spot;
+            PolarityPhysics.SetVelocity(body, Vector2.zero);
+        }
+        player.transform.position = spot;
+
+        Physics2D.SyncTransforms();
+        if (SplitScreenCamera.Current != null) SplitScreenCamera.Current.SnapToPlayers();
+    }
+
+    // ------------------------------------------------------------ restart / finish
+
+    /// <summary>Puts the whole room back to how it started (see the class comment).</summary>
+    public void RestartRoom()
+    {
+        if (Completing || Current != this) return;
+
+        PolarityRun.AbandonAttempt();
+        int earned = CoopScore.Earned(1) - scoreAtStart;
+        if (earned != 0) CoopScore.Add(-earned, 1);
+
+        Build();
+
+        GameReset.RestorePlayerHealth();
+        MovePlayerToStart(PolarityPlayer.Current);
+        PolarityRun.BeginRoom();
+        dangerShown = false;
+        PolarityDangerTint.Apply(null, false);
+        if (drain != null) StartCoroutine(RestartDrain());
+    }
+
+    private IEnumerator RestartDrain()
+    {
+        drain.DrainEnabled = false;
+        yield return null;
+        if (drain != null) drain.DrainEnabled = true;
+    }
+
+    /// <summary>Called by the exit hatch.</summary>
+    public void CompleteRoom()
+    {
+        if (Completing || Current != this) return;
+        Completing = true;
+
+        CoopHealth player = PolarityPlayer.Current;
+        int number = player != null ? player.PlayerNumber : 1;
+        CoopScore.Add(Mathf.RoundToInt(layout.CompletionPoints * DifficultyRules.ScoreScale), number);
+        PolarityRun.CompleteRoom(CoopScore.Earned(number));
+        if (drain != null) drain.DrainEnabled = false;
+
+        // The existing results screen (rank, best score, saved record) takes over; it calls Advance when the player carries on.
+        Action proceed = Advance;
+        if (!LevelResults.Complete(proceed)) proceed();
+    }
+
+    private void Advance()
+    {
+        PolarityRoom next = FindRoom(roomNumber + 1);
+        if (next != null && next.stage != null)
+        {
+            StageSelection.Select(next.stage.Id, StageMode.Puzzle);
+            PolarityRun.ContinuingRun = true;
+            Time.timeScale = 1f;
+            StageUi.FadeAndLoad(this, SceneManager.GetActiveScene().name);
+            return;
+        }
+
+        PolarityRunSummary.Show(this);
+    }
+
+    private static PolarityRoom FindRoom(int number)
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] != null && All[i].roomNumber == number) return All[i];
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------ building the room from its map
+
+    private static bool IsSolidChar(char c)
+    {
+        return c == '#' || c == '>' || c == '<' || c == '^' || c == 'v' || (c >= '1' && c <= '4');
+    }
+
+    private char At(int x, int y)
+    {
+        if (y < 0 || y >= gridH || x < 0) return '#';
+        string r = rows[y];
+        return x < r.Length ? r[x] : '#';
+    }
+
+    private Vector2 Cell(int x, int y)
+    {
+        Vector2 origin = transform.position;
+        return origin + new Vector2(x + 0.5f, -(y + 0.5f));
+    }
+
+    private bool Exposed(int x, int y)
+    {
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                if (!IsSolidChar(At(x + dx, y + dy))) return true;
+            }
+        }
+        return false;
+    }
+
+    private void Teardown()
+    {
+        if (contents == null) return;
+        contents.SetActive(false);   // switches every crate off NOW (they leave MagneticCrate.All), the destroy follows at the end of the frame
+        Destroy(contents);
+        contents = null;
+    }
+
+    private void Build()
+    {
+        Teardown();
+
+        layout = PolarityRoomLibrary.Get(roomNumber);
+        rows = layout.Rows;
+        gridH = rows.Length;
+        gridW = 0;
+        for (int i = 0; i < rows.Length; i++) gridW = Mathf.Max(gridW, rows[i].Length);
+
+        contents = new GameObject("Room Contents");
+        contents.transform.SetParent(transform, false);
+        Transform root = contents.transform;
+        CoreCount = 0;
+
+        Vector2 centre = Cell(0, 0) + new Vector2(gridW * 0.5f - 0.5f, -(gridH * 0.5f - 0.5f));
+        PolarityArt.Make(root, "Backdrop", PolarityArt.Square, PolarityColors.Backdrop, PolarityArt.OrderBackdrop, centre, new Vector2(gridW + 60f, gridH + 60f));
+
+        // Walls: one static body with a composite collider that merges every wall tile.
+        GameObject wallRoot = new GameObject("Walls");
+        wallRoot.transform.SetParent(root, false);
+        Rigidbody2D wallBody = wallRoot.AddComponent<Rigidbody2D>();
+        wallBody.bodyType = RigidbodyType2D.Static;
+        CompositeCollider2D composite = wallRoot.AddComponent<CompositeCollider2D>();
+        composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
+
+        List<PressurePlate> plates = new List<PressurePlate>();
+        BarrierDoor door = null;
+        GameObject doorObject = null;
+        StartWorld = Cell(1, 1);
+
+        for (int y = 0; y < gridH; y++)
+        {
+            for (int x = 0; x < gridW; x++)
+            {
+                char c = At(x, y);
+                Vector2 pos = Cell(x, y);
+
+                if (c == ' ') continue;
+
+                if (IsSolidChar(c))
+                {
+                    if (!Exposed(x, y)) continue;
+                    BuildWall(wallRoot.transform, c, x, y, pos);
+                    if (c >= '1' && c <= '4') BuildFloor(root, x, y, pos);
+                    if (c == '>' || c == '<' || c == '^' || c == 'v') BuildArrowTrap(root, c, pos);
+                    continue;
+                }
+
+                if (c != 'E' && c != 'e') BuildFloor(root, x, y, pos);
+
+                switch (c)
+                {
+                    case 'P': StartWorld = pos; break;
+                    case 'C': BuildCrate(root, pos); break;
+                    case 'T': plates.Add(BuildPlate(root, pos)); break;
+                    case 'D':
+                        if (door == null)
+                        {
+                            doorObject = new GameObject("Barrier Door");
+                            doorObject.transform.SetParent(root, false);
+                            door = doorObject.AddComponent<BarrierDoor>();
+                        }
+                        door.AddCell(pos);
+                        break;
+                    case 'K': Spawn<EnergyCore>(root, "Energy Core", pos); CoreCount++; break;
+                    case 'X': Spawn<ExitHatch>(root, "Exit Hatch", pos).Setup(this); break;
+                    case 'S': Spawn<ChargingStation>(root, "Charging Station", pos); break;
+                    case 'E': Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
+                    case 'e': Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
+                }
+            }
+        }
+
+        if (door != null) door.Setup(plates, true);
+        composite.GenerateGeometry();
+    }
+
+    private static T Spawn<T>(Transform parent, string objectName, Vector2 pos) where T : Component
+    {
+        GameObject go = new GameObject(objectName);
+        go.transform.SetParent(parent, false);
+        go.transform.position = new Vector3(pos.x, pos.y, 0f);
+        return go.AddComponent<T>();
+    }
+
+    private PressurePlate BuildPlate(Transform root, Vector2 pos)
+    {
+        return Spawn<PressurePlate>(root, "Pressure Plate", pos);
+    }
+
+    private void BuildFloor(Transform root, int x, int y, Vector2 pos)
+    {
+        Color c = ((x + y) & 1) == 0 ? PolarityColors.FloorA : PolarityColors.FloorB;
+        PolarityArt.Make(root, "Floor", PolarityArt.Square, c, PolarityArt.OrderFloor, pos, new Vector2(0.98f, 0.98f));
+    }
+
+    private void BuildWall(Transform wallRoot, char c, int x, int y, Vector2 pos)
+    {
+        GameObject tile = new GameObject("Wall");
+        tile.transform.SetParent(wallRoot, false);
+        tile.transform.position = new Vector3(pos.x, pos.y, 0f);
+
+        if (c >= '1' && c <= '4')
+        {
+            int corner = c - '1';   // 0 = top-left solid ... 3 = bottom-right solid
+            PolygonCollider2D poly = tile.AddComponent<PolygonCollider2D>();
+            poly.points = PolarityArt.TrianglePoints(corner);
+            PolarityPhysics.UseInComposite(poly);
+            PolarityArt.Make(tile.transform, "Bevel", PolarityArt.Triangle(corner), PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
+            return;
+        }
+
+        BoxCollider2D box = tile.AddComponent<BoxCollider2D>();
+        box.size = Vector2.one;
+        PolarityPhysics.UseInComposite(box);
+
+        PolarityArt.Make(tile.transform, "Wall Face", PolarityArt.Square, PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
+        if (!IsSolidChar(At(x, y - 1)))
+        {
+            PolarityArt.Make(tile.transform, "Wall Edge", PolarityArt.Square, PolarityColors.WallEdge, PolarityArt.OrderWall + 1, pos + new Vector2(0f, 0.43f), new Vector2(1f, 0.14f));
+        }
+    }
+
+    private void BuildArrowTrap(Transform root, char c, Vector2 pos)
+    {
+        Vector2 dir = c == '>' ? Vector2.right : c == '<' ? Vector2.left : c == '^' ? Vector2.up : Vector2.down;
+        Spawn<ArrowTrap>(root, "Arrow Trap", pos).Setup(dir);
+    }
+
+    private void BuildCrate(Transform root, Vector2 pos)
+    {
+        GameObject crate = new GameObject("Magnetic Crate");
+        crate.transform.SetParent(root, false);
+        crate.transform.position = new Vector3(pos.x, pos.y, 0f);
+
+        BoxCollider2D box = crate.AddComponent<BoxCollider2D>();
+        box.size = new Vector2(0.9f, 0.9f);
+
+        PolarityArt.Make(crate.transform, "Crate Body", PolarityArt.Square, PolarityColors.CrateDark, PolarityArt.OrderCrate, pos, new Vector2(0.9f, 0.9f));
+        PolarityArt.Make(crate.transform, "Crate Plate", PolarityArt.Square, PolarityColors.Crate, PolarityArt.OrderCrate + 1, pos, new Vector2(0.7f, 0.7f));
+        PolarityArt.Make(crate.transform, "Pole A", PolarityArt.Square, PolarityColors.Attract, PolarityArt.OrderCrate + 2, pos + new Vector2(-0.24f, 0f), new Vector2(0.1f, 0.4f));
+        PolarityArt.Make(crate.transform, "Pole B", PolarityArt.Square, PolarityColors.Repel, PolarityArt.OrderCrate + 2, pos + new Vector2(0.24f, 0f), new Vector2(0.1f, 0.4f));
+        PolarityArt.Make(crate.transform, "Glow", PolarityArt.Square, new Color(1f, 1f, 1f, 0f), PolarityArt.OrderCrate + 3, pos, new Vector2(0.96f, 0.96f));
+
+        crate.AddComponent<MagneticCrate>();   // adds the Rigidbody2D and sets the physics up
+    }
+}

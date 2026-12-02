@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Tilemaps;
 using Ilumisoft.HealthSystem;
-using Cainos.PixelArtTopDown_Basic;
+using TopDownCharacterController = Cainos.PixelArtTopDown_Basic.TopDownCharacterController;
 
 /// <summary>
 /// The foe side of the floor system. FloorController owns the floor NUMBER (doors, Shop trip, black screen,
@@ -33,29 +33,33 @@ using Cainos.PixelArtTopDown_Basic;
 /// first entry in FoeSpawner's "levels" list. Past the last entry the spawner reuses the last list.
 /// The floor a run STARTS on is FloorController's "Starting Floor" field.
 ///
-/// Going down also HEALS every player that counts (Heal On Descent, 10% of max health by default) and the run has an END: when the floor
-/// number goes past "Last Floor", no new floor is built and EndScreens loads the Ending scene instead.
+/// Going down also HEALS every player that counts (Heal On Descent, 10% of max health by default).
 ///
-/// HAZARD TILES: it also reads the tile under each player, by player NUMBER:
-///   lava      does NO damage. Standing on a tile with "lava" in its name turns the player's sprite red, a little more every second.
-///             When the sprite is fully red the player DIES. Off the lava the red fades again, and it keeps fading while the player is
-///             jumping (a hop over lava, or off it, is a way to cool down). Hurts the players listed in "Lava Hurts" (Player 1, blue, by default).
-///   water     hurts the players listed in "Water Hurts" (Player 2, orange, by default) MORE than electricity does (10 per tick against 5) and
-///             SLOWS them down while they are in it (and for a moment after). Any tile with "water" in its name.
-///   electric  any tile with "electric" in its name hurts the players listed in "Electric Hurts" (every player by default): 5 damage every
-///             half second while they stand on it. The first tick is the moment they step on it.
-///   Spikes are gone: they no longer exist as a hazard here.
+/// HAZARD TILES: it also reads the tile under each player, by player NUMBER, and hurts them:
+///   lava    does NO damage. It heats the players listed in "Lava Hurts" (Player 1, blue, by default; any tile with "lava" in its name): the longer they
+///           stand in it the redder the robot glows, and when the heat is full it BLOWS UP in a red heat (the player dies). Out of the lava, or in the
+///           air, it cools down again. Invincible players do not heat up.
+///   water   affects the players listed in "Water Hurts" (Player 2, orange, by default; any tile with "water" in its name): it SLOWS them, sparks hop out of
+///           the bottom of the robot, and every damage tick hurts more the longer they have been in it (Water Damage up to Water Damage Max). Leave the
+///           water and the sparks and the extra damage fade away over Water Dry Seconds.
+///   spikes  hurt EVERY player, massively, but only while the spike tile shows a frame that is not in "Safe Spike Frames"
+///           (frames 0 and 1 by default, so only spike-trap-16px_strip8_2 to _7 hurt). Spikes are read from "Spike Tilemaps" (empty = every
+///           Tilemap in the scene), NOT from "Hazard Tilemaps", and at the player's feet as well as the middle of their collider. If the frame number of a spike tile never changes
+///           (it isn't animated, or Unity doesn't report its animation), the frames can't be told apart, so every spike tile hurts and a
+///           warning is printed (Spike Stuck Seconds). Players are hurt through
+///           CoopHealth.ApplyDamage, so Invincible and the CoopRules (Shared Damage, Single Player Mode) still apply.
+///           The damage numbers below are the MEDIUM values: every hit is multiplied by DifficultyRules.TrapDamageScale
+///           (Easy x0.5, Medium x1, Hard x2; PVP always counts as Easy).
 ///
-///   Water and electricity hurt through CoopHealth.ApplyDamage, so Invincible and the CoopRules (Shared Damage, Single Player Mode) still apply.
-///   Their damage numbers are the MEDIUM values: every hit is multiplied by DifficultyRules.TrapDamageScale (Easy x0.5, Medium x1, Hard x2; PVP
-///   always counts as Easy). Lava has no damage number; the same scale changes how FAST the red builds instead.
+/// A player who is jumping (CoopHealth.Airborne) is skipped: they fly over lava, water and spikes, and a spike's cooldown isn't used up on a hit
+/// that would do nothing. The moment they land, the tile under them is read again. In the air they still cool down and dry off.
 ///
-/// A player who is jumping (CoopHealth.Airborne) is skipped by water and electricity: they fly over them. Lava is the exception on purpose:
-/// it is still read every frame, and since an airborne player is off the lava, the red fades. The moment they land, the tile under them is read again.
+/// The sparks, the red glow and the explosion are drawn by PlayerHazardFx (a separate script). This script adds it to a player the first time
+/// it is needed, so nothing has to be set up; add it to the player prefab yourself to change how it looks.
 ///
-/// HazardTileFx (a separate script on its own object) gives those same tiles their effects (glow, sparks, hopping pieces, sounds). It reads the tile
-/// names, the Tilemaps and the foot point from here (see "hooks for HazardTileFx" below), so what glows is exactly what burns. This script does not
-/// need it, and it does not need this script's "Hazards Enabled" box ticked.
+/// HazardTileFx (a separate script on its own object) gives those same lava and water tiles their glow, hopping pieces and walking
+/// sounds. It reads the tile names, the Tilemaps and the foot point from here (see "hooks for HazardTileFx" below), so what glows is
+/// exactly what burns. This script does not need it, and it does not need this script's "Hazards Enabled" box ticked.
 ///
 /// Put this on an empty object and drag the FoeSpawner into "spawner". The spawner's "Auto Start" box is now ignored
 /// (this script starts the right level itself), so it no longer matters whether it is ticked.
@@ -92,57 +96,69 @@ public class FloorManager : MonoBehaviour
     [Tooltip("Optional, for floors built from prefabs: floor pieces with a Collider2D (trigger is fine) on this layer. Nothing = off.")]
     [SerializeField] private LayerMask floorMask = 0;
 
-    [Header("Going down: healing and the last floor")]
-    [Tooltip("The final floor of the run. Going down from it (a door) ends the run (Ending scene) instead of building another floor.")]
-    [SerializeField, Min(1)] private int lastFloor = 4;
+    [Header("Going down: healing")]
     [Tooltip("Fraction of each player's MAX health restored each time the floor number goes up. 0.1 = 10%. 0 = no healing.")]
     [SerializeField, Range(0f, 1f)] private float healOnDescent = 0.1f;
-    [Tooltip("Leave empty to find the EndScreens in the scene. It loads the Ending scene on a win (and the Failure Ending scene when health hits zero).")]
-    [SerializeField] private EndScreens endScreens;
 
-    [Header("Hazard tiles (lava, water, electric)")]
-    [Tooltip("Master switch for lava, water and electricity.")]
+    [Header("Hazard tiles (lava, water, spikes)")]
+    [Tooltip("Master switch for lava, water and spikes.")]
     [SerializeField] private bool hazardsEnabled = true;
     [Tooltip("Tilemaps to check for hazard tiles. Leave EMPTY to check every Tilemap in the scene (re-checked once a second).")]
     [SerializeField] private Tilemap[] hazardTilemaps;
     [Tooltip("Where on each player the tile is read, as an offset from the middle of that player's collider (world units). Nudge this until it sits at their feet.")]
     [SerializeField] private Vector2 hazardCheckOffset = Vector2.zero;
-    [Tooltip("Seconds between damage ticks while a player stands in water or on electricity they are hurt by. The first tick is the moment they step on it. Lava has no ticks.")]
+    [Tooltip("Seconds between damage ticks while a player stands in water they are hurt by. The first tick is the moment they step in.")]
     [SerializeField, Min(0.05f)] private float hazardTickSeconds = 0.5f;
-    [Tooltip("Prints a Console line every time a hazard hurts or kills a player, with the tile and sprite names, so a wrong hit can be traced.")]
+    [Tooltip("Prints a Console line every time a hazard hurts a player, with the tile and sprite names, so a wrong hit can be traced.")]
     [SerializeField] private bool logHazards = true;
 
-    [Header("Lava (no damage: the sprite turns red, and a fully red player dies)")]
+    [Header("Lava (no damage: heat, then an explosion)")]
     [Tooltip("A tile counts as lava when its name (tile asset OR sprite) contains this. Capitals, spaces, dashes and underscores don't matter, so \"lava\" covers lava-16px_strip12_0 to _11.")]
     [SerializeField] private string lavaName = "lava";
-    [Tooltip("Which players lava affects. Player 1 (blue) by default. Add 2, 3 or 4 if you want them affected too.")]
+    [Tooltip("Which players lava heats. Player 1 (blue) by default. Add 3 or 4 if you want them affected too.")]
     [SerializeField] private int[] lavaHurts = { 1 };
-    [Tooltip("Seconds standing on lava for the player to go from their normal colour to fully red, which kills them (Medium difficulty; Easy takes twice as long, Hard half as long).")]
-    [SerializeField, Min(0.1f)] private float lavaSecondsToDie = 2.5f;
-    [Tooltip("Seconds for a fully red player to cool back to their normal colour once they are OFF the lava. It also cools while they are jumping.")]
-    [SerializeField, Min(0.1f)] private float lavaCoolSeconds = 2f;
-    [Tooltip("The colour the sprite turns toward. It is blended over the player's own colour, so a fully heated player is exactly this colour.")]
-    [SerializeField] private Color lavaTint = new Color(1f, 0.1f, 0.1f, 1f);
+    [Tooltip("Seconds of standing in lava from cold until the robot blows up (the MEDIUM value: Easy takes twice as long, Hard half as long).")]
+    [SerializeField, Min(0.1f)] private float lavaHeatSeconds = 3f;
+    [Tooltip("Seconds it takes a fully hot robot to cool down completely once it is out of the lava (or in the air). 0 = it cools down at once.")]
+    [SerializeField, Min(0f)] private float lavaCoolSeconds = 4f;
 
-    [Header("Water (hurts more than electricity, and slows)")]
+    [Header("Water (slow, sparks, damage that grows)")]
     [Tooltip("A tile counts as water when its name (tile asset OR sprite) contains this, so \"water\" covers water-16px_strip8_0 to _7.")]
     [SerializeField] private string waterName = "water";
-    [Tooltip("Which players water hurts and slows. Player 2 (orange) by default. Add 1, 3 or 4 if you want them affected too.")]
+    [Tooltip("Which players water affects. Player 2 (orange) by default. Add 3 or 4 if you want them affected too.")]
     [SerializeField] private int[] waterHurts = { 2 };
-    [Tooltip("Damage per tick. Keep it ABOVE Electric Damage: water is meant to hurt more than electricity.")]
-    [SerializeField, Min(0f)] private float waterDamagePerTick = 10f;
-    [Tooltip("Walking speed while in water, as a fraction of normal (0.5 = half speed).")]
-    [SerializeField, Range(0.1f, 1f)] private float waterSlowFactor = 0.5f;
-    [Tooltip("How long the slow lasts after the last frame in water, so stepping out doesn't snap back to full speed. Kept short so the slow ends soon after they leave.")]
-    [SerializeField, Min(0.05f)] private float waterSlowSeconds = 0.25f;
+    [Tooltip("Damage per tick the moment a player steps into the water. It grows towards Water Damage Max the longer they stay in.")]
+    [SerializeField, Min(0f)] private float waterDamage = 5f;
+    [Tooltip("Damage per tick after the player has been in the water for the whole Water Ramp Seconds.")]
+    [SerializeField, Min(0f)] private float waterDamageMax = 20f;
+    [Tooltip("Seconds in the water until the damage reaches Water Damage Max (and the sparks reach their most).")]
+    [SerializeField, Min(0.1f)] private float waterRampSeconds = 8f;
+    [Tooltip("Seconds it takes to dry off completely after leaving the water: the sparks and the extra damage fade over this time. 0 = at once.")]
+    [SerializeField, Min(0f)] private float waterDrySeconds = 3f;
+    [Tooltip("How fast the player walks in water, as a fraction of normal speed. 0.5 = half speed, 1 = not slowed.")]
+    [SerializeField, Range(0.05f, 1f)] private float waterSlowFactor = 0.5f;
+    [Tooltip("Sparks hop out of the bottom of the robot while it is in the water.")]
+    [SerializeField] private bool waterSparks = true;
 
-    [Header("Electric")]
-    [Tooltip("A tile counts as electric when its name (tile asset OR sprite) contains this. Capitals, spaces, dashes and underscores don't matter, so \"electric\" covers electric-16px_strip8_0 to _7.")]
-    [SerializeField] private string electricName = "electric";
-    [Tooltip("Which players electric tiles hurt. Everybody (1 to 4) by default. Take a number out to let that player walk on them safely.")]
-    [SerializeField] private int[] electricHurts = { 1, 2, 3, 4 };
-    [Tooltip("Damage per tick. 5 every 0.5 seconds (Hazard Tick Seconds).")]
-    [SerializeField, Min(0f)] private float electricDamage = 5f;
+    [Header("Spikes (hurt every player)")]
+    [Tooltip("A tile counts as a spike trap when its name contains this.")]
+    [SerializeField] private string spikeName = "spike-trap";
+    [Tooltip("Tilemaps to check for spike tiles. Leave EMPTY to check every Tilemap in the scene (re-checked once a second). This is NOT the Hazard Tilemaps list above: " +
+             "that one is for lava and water, so spikes on their own Tilemap (for example 'Traps') are found even when it only lists the lava and water map.")]
+    [SerializeField] private Tilemap[] spikeTilemaps;
+    [Tooltip("Spike frames that do NOTHING: the number at the end of the sprite name (spike-trap-16px_strip8_0 is frame 0). Every other frame hurts. Default 0 and 1 are the harmless ones.")]
+    [SerializeField] private int[] safeSpikeFrames = { 0, 1 };
+    [Tooltip("Damage of one spike hit. Make it as big as or bigger than the players' max health for an instant kill.")]
+    [SerializeField, Min(0f)] private float spikeDamage = 100f;
+    [Tooltip("After a spike hits a player it can't hit that same player again for this long, so one trap going off doesn't hit once per frame of its animation.")]
+    [SerializeField, Min(0f)] private float spikeCooldown = 1f;
+    [Tooltip("Safety net for Safe Spike Frames. The script watches the frame number of one spike tile per Tilemap. If that number never changes for this many seconds, " +
+             "the animation can't be read (the tile isn't animated, or Unity doesn't report its animation), so Safe Spike Frames would keep the spikes harmless forever. " +
+             "Then every spike tile hurts on every frame and a warning is printed. Set it above the time one animation frame stays on screen. 0 = off.")]
+    [SerializeField, Min(0f)] private float spikeStuckSeconds = 3f;
+    [Tooltip("Prints a Console line (at most once a second per player) while a player stands on a spike tile: tile and sprite names, the frame that was read, and whether it hurts. " +
+             "Nothing printed while a player stands on spikes = this script does not see those tiles at all.")]
+    [SerializeField] private bool logSpikeReads = true;
 
     [Header("Stray foe check")]
     [Tooltip("Turn the removal of foes that are somewhere invalid on or off. (The spawn-time check stays active either way.)")]
@@ -165,29 +181,43 @@ public class FloorManager : MonoBehaviour
     private int handledFloor;   // the floor the spawner was last started for (0 = none yet), so one floor never starts twice
 
     private const int MaxPlayers = 4;
-    private readonly float[] nextTickTime = new float[MaxPlayers + 1];    // per player number: when water / electricity may hurt them next
+    private readonly float[] nextTickTime = new float[MaxPlayers + 1];    // per player number: when water may hurt them next
+    private readonly float[] nextSpikeTime = new float[MaxPlayers + 1];   // per player number: when a spike may hurt them next
     private readonly Collider2D[] playerColliders = new Collider2D[MaxPlayers + 1];
     private readonly CoopHealth[] playerColliderOwners = new CoopHealth[MaxPlayers + 1];
     private Tilemap[] autoHazardMaps;
     private float nextHazardMapRefresh;
+    private readonly float[] nextSpikeLogTime = new float[MaxPlayers + 1];   // per player number: when the next spike Console line may print
 
-    // Lava heat, per player number: 0 = normal colour, 1 = fully red = dead.
-    private readonly float[] lavaHeat = new float[MaxPlayers + 1];
-    private readonly SpriteRenderer[] lavaRenderer = new SpriteRenderer[MaxPlayers + 1];   // the renderer that is currently tinted
-    private readonly Color[] lavaBaseColor = new Color[MaxPlayers + 1];                     // its own colour, put back when the heat is gone
-    private readonly bool[] lavaTinted = new bool[MaxPlayers + 1];                          // true while we have changed that renderer's colour
-    private bool warnedNoLavaRenderer;
+    // Lava heat and water wetness, per player number, both 0..1.
+    private const float SlowRefreshSeconds = 0.2f;   // each frame in water asks for a slow this long, so it ends a moment after the player leaves
+    private readonly float[] heat = new float[MaxPlayers + 1];   // 0 = cool, 1 = blows up
+    private readonly float[] wet = new float[MaxPlayers + 1];    // 0 = dry, 1 = in the water for the whole ramp
+    private readonly PlayerHazardFx[] fxs = new PlayerHazardFx[MaxPlayers + 1];
+    private readonly CoopHealth[] fxOwners = new CoopHealth[MaxPlayers + 1];
+    private readonly TopDownCharacterController[] controllers = new TopDownCharacterController[MaxPlayers + 1];
+    private readonly CoopHealth[] controllerOwners = new CoopHealth[MaxPlayers + 1];
+    private bool hazardStateDirty;   // some heat / wetness may be showing, so switching the hazards off has something to clear
 
-    // Water slows through the character's own ApplySlow; the controller is looked up once per player.
-    private readonly TopDownCharacterController[] playerWalkers = new TopDownCharacterController[MaxPlayers + 1];
-    private readonly CoopHealth[] playerWalkerOwners = new CoopHealth[MaxPlayers + 1];
+    // One watched spike tile per Tilemap: is the frame number we read from it really changing?
+    private sealed class SpikeProbe
+    {
+        public bool searched;     // a scan for a spike tile has been done on this Tilemap (found or not)
+        public bool found;
+        public Vector3Int cell;
+        public TileBase tile;     // what was at the cell when it was picked; a different tile there means the map was repainted
+        public int lastFrame = -2;
+        public float changedAt;   // Time.time when the frame number last changed
+        public bool warned;
+    }
+    private readonly Dictionary<Tilemap, SpikeProbe> spikeProbes = new Dictionary<Tilemap, SpikeProbe>();
+    private bool warnedNoSpikeTiles;
 
     // ------------------------------------------------------------ setup
 
     private void Awake()
     {
         if (spawner == null) spawner = FindAnyObjectByType<FoeSpawner>();
-        if (endScreens == null) endScreens = FindAnyObjectByType<EndScreens>();
 
         // Awake runs before every Start, so the spawner's own Auto Start can never start the wrong level over ours.
         if (spawner != null) spawner.ControlledExternally = true;
@@ -202,12 +232,6 @@ public class FloorManager : MonoBehaviour
                              "spawner will stay on floor " + CurrentFloor + ".", this);
         }
 
-        if (waterDamagePerTick <= electricDamage)
-        {
-            Debug.LogWarning("FloorManager: Water Damage Per Tick (" + waterDamagePerTick + ") is not above Electric Damage (" + electricDamage +
-                             "), but water is meant to hurt more than electricity.", this);
-        }
-
         if (spawner != null)
         {
             spawner.OnLevelCleared += HandleLevelCleared;
@@ -219,13 +243,6 @@ public class FloorManager : MonoBehaviour
 
         // From now on, every floor change (a door, Shop return, GoDownFloor()) comes through here.
         FloorController.FloorChanged += ApplyFloor;
-    }
-
-    // Switched off (or the scene is closing): nobody stays red. Destroyed players are skipped, their renderer is already gone.
-    private void OnDisable()
-    {
-        ResetAllLava();
-        for (int n = 1; n <= MaxPlayers; n++) ShowLavaHeat(n);
     }
 
     private void OnDestroy()
@@ -257,15 +274,8 @@ public class FloorManager : MonoBehaviour
         handledFloor = floor;
 
         invalidSince.Clear();
-        ResetAllLava();   // everybody arrives on a new floor cool
-
-        // Went down from the last floor: the run is won. No new level starts, and nothing listening to OnFloorChanged
-        // gets a floor number that has no data behind it.
-        if (floor > lastFloor)
-        {
-            WinRun();
-            return;
-        }
+        spikeProbes.Clear();   // the new floor may have other spike tiles: watch them afresh
+        ResetHazardState();    // nobody arrives hot or wet
 
         // Healing only on a real step down. The first call of a scene (a fresh start, or back from the Shop) has no
         // previous floor, so it never heals.
@@ -274,26 +284,6 @@ public class FloorManager : MonoBehaviour
         if (spawner != null) spawner.StartLevel(floor - 1);   // StartLevel also clears any foe still left from the last floor
 
         OnFloorChanged?.Invoke(floor);
-    }
-
-    /// <summary>True while the player is on the final floor (going down from here is the victory).</summary>
-    public bool IsOnLastFloor => CurrentFloor >= lastFloor;
-
-    /// <summary>
-    /// Ends the run by loading the Ending scene (through EndScreens). Called automatically when the floor number goes past "Last Floor"; any script
-    /// can also call it directly (for example from a script on the last floor, to skip the extra black screen).
-    /// </summary>
-    public void WinRun()
-    {
-        // Ending the run from a script on the last floor skips the door's results screen, so that floor is saved as cleared here (its Level Select
-        // card too). When a door sent the team past the last floor the floor change is running and the room was already saved on the way down.
-        if (!FloorController.IsChangingFloor && CurrentFloor <= lastFloor) LevelResults.RecordRoomIfUnsaved(CurrentFloor);
-
-        ClearAllFoes();   // no score for these
-
-        if (endScreens == null) endScreens = FindAnyObjectByType<EndScreens>();
-        if (endScreens != null) endScreens.ShowVictory();
-        else Debug.LogWarning("FloorManager: the run is won but there is no EndScreens in the scene to load the Ending scene.", this);
     }
 
     // Restores a fraction of each living player's MAX health (so health upgrades from the Shop count). AddHealth clamps at max.
@@ -334,7 +324,7 @@ public class FloorManager : MonoBehaviour
     public void RestartFloor()
     {
         invalidSince.Clear();
-        ResetAllLava();   // a retry starts everybody cool
+        ResetHazardState();
         OnFloorRestarted?.Invoke();
         if (spawner != null) spawner.StartLevel(CurrentFloor - 1);
     }
@@ -401,17 +391,17 @@ public class FloorManager : MonoBehaviour
         return false;
     }
 
-    // ------------------------------------------------------------ hazard tiles (lava, water, electric)
+    // ------------------------------------------------------------ hazard tiles (lava, water, spikes)
 
-    // Reads the tile under each player and acts on it, by player number:
-    //   lava       only the players in Lava Hurts: the red builds while they stand on it and fades otherwise (also while jumping). Full red = dead.
-    //   water      only the players in Water Hurts: slowed every frame, hurt once per Hazard Tick Seconds (more than electricity)
-    //   electric   only the players in Electric Hurts: hurt once per Hazard Tick Seconds
-    // A player on water AND electricity is hurt by the water only (the bigger hit), so one tick never hits twice.
+    // Reads the tile under each player, by player number:
+    //   lava    heats the players in Lava Hurts (no damage); a full heat blows them up
+    //   water   slows the players in Water Hurts, makes sparks, and hurts once per Hazard Tick Seconds, more the longer they are in it
+    //   spikes  hurt every player, once per Spike Cooldown, only while the spike shows a frame not in Safe Spike Frames
     private void CheckHazards()
     {
-        if (FloorController.BlocksInput || MenuController.IsOpen) return;   // nobody is hurt (or heated) behind a menu or a black screen
+        if (FloorController.BlocksInput || MenuController.IsOpen) return;   // nobody is hurt behind a menu or a black screen
 
+        hazardStateDirty = true;
         float dt = Time.deltaTime;
 
         for (int n = 1; n <= MaxPlayers; n++)
@@ -419,49 +409,177 @@ public class FloorManager : MonoBehaviour
             CoopHealth p = CoopHealth.Get(n);
             if (p == null || !p.IsAlive || !CoopRules.Counts(n))
             {
-                lavaHeat[n] = 0f;   // not playing, or dead: nothing stays red
+                ClearHazardState(n);   // a dead player is neither hot nor wet
                 continue;
             }
 
-            // The tile is only read on the ground: in the air there is nothing to stand on.
-            bool airborne = p.Airborne;
-            HazardRead read = default(HazardRead);
-            if (!airborne) read = ReadHazardTiles(HazardPoint(n, p));
+            // A jumping player flies over everything: nothing is read, nothing hurts, and a spike's cooldown isn't used up. They still cool down
+            // and dry off though, so the heat and the water below are updated for them too.
+            bool grounded = !p.Airborne;
 
-            // Lava runs EVERY frame, jumping or not. An airborne player is simply "not on lava", so the red fades instead of growing.
-            bool onLava = read.lava && Listed(lavaHurts, n);
-            if (UpdateLava(n, p, onLava, dt)) continue;   // the lava killed them
+            bool onLava = false;
+            bool onWater = false;
+            string detail = "";
 
-            if (airborne) continue;   // jumping: flies over water and electricity
-
-            bool inWater = read.water && Listed(waterHurts, n);
-            if (inWater) SlowDown(n, p);
-
-            string source = null;
-            float amount = 0f;
-            TileBase tile = null;
-            Sprite sprite = null;
-            if (inWater)
+            if (grounded)
             {
-                source = "water";
-                amount = waterDamagePerTick;
-                tile = read.waterTile;
-                sprite = read.waterSprite;
-            }
-            else if (read.electric && Listed(electricHurts, n))
-            {
-                source = "electricity";
-                amount = electricDamage;
-                tile = read.electricTile;
-                sprite = read.electricSprite;
+                Vector2 point = HazardPoint(n, p);
+                ReadHazardTiles(point, out onLava, out onWater, out detail);
+
+                // Spikes are read at the hazard point AND at the player's own position (their feet): the middle of the collider can sit one
+                // tile above the spike they are standing on.
+                string spikeNote;
+                string spikeDetail;
+                bool onSpike = ReadSpikes(point, out spikeNote, out spikeDetail);
+                if (!onSpike)
+                {
+                    string footNote;
+                    string footDetail;
+                    onSpike = ReadSpikes((Vector2)p.transform.position, out footNote, out footDetail);
+                    if (footNote != null) spikeNote = footNote;
+                    if (onSpike) spikeDetail = footDetail;
+                }
+
+                if (spikeNote != null && logSpikeReads && Time.time >= nextSpikeLogTime[n])
+                {
+                    nextSpikeLogTime[n] = Time.time + 1f;
+                    Debug.Log("FloorManager: Player " + n + " stands on a spike tile: " + spikeNote + ".", p);
+                }
+
+                if (onSpike && Time.time >= nextSpikeTime[n])
+                {
+                    nextSpikeTime[n] = Time.time + spikeCooldown;
+                    HurtByHazard(p, spikeDamage, "spikes", spikeDetail);
+                }
             }
 
-            if (source != null && Time.time >= nextTickTime[n])
-            {
-                nextTickTime[n] = Time.time + hazardTickSeconds;
-                HurtByHazard(p, amount, source, logHazards ? TileDetail(tile, sprite) : null);
-            }
+            if (!p.IsAlive) continue;   // the spikes killed them
+
+            // An invincible player (power-up) or one in the safe moment after a revive does not heat up, the same way they took no lava damage before.
+            bool heating = grounded && onLava && Listed(lavaHurts, n) && !p.Invincible && !p.Grace;
+            UpdateHeat(n, p, heating, dt, detail);
+            if (!p.IsAlive) continue;   // it blew up
+
+            bool soaking = grounded && onWater && Listed(waterHurts, n);
+            UpdateWater(n, p, soaking, dt, detail);
         }
+    }
+
+    // ------------------------------------------------------------ lava: heat
+
+    // Heat goes 0 -> 1 while the player stands in lava and back down when they do not. At 1 the robot blows up.
+    private void UpdateHeat(int n, CoopHealth p, bool heating, float dt, string detail)
+    {
+        if (heating)
+        {
+            float scale = Mathf.Max(0.01f, DifficultyRules.TrapDamageScale);   // Easy 0.5x (twice as long), Medium 1x, Hard 2x (half as long)
+            heat[n] += dt * scale / Mathf.Max(0.1f, lavaHeatSeconds);
+        }
+        else if (heat[n] > 0f)
+        {
+            heat[n] -= lavaCoolSeconds > 0f ? dt / lavaCoolSeconds : 1f;
+        }
+        heat[n] = Mathf.Clamp01(heat[n]);
+
+        PlayerHazardFx fx = FxOf(n, p, heat[n] > 0f);
+        if (fx != null) fx.SetHeat(heat[n]);
+
+        if (heat[n] < 1f) return;
+
+        // Full heat: it blows up in a red heat.
+        heat[n] = 0f;
+        if (logHazards) Debug.Log("FloorManager: Player " + n + " blew up in the lava (" + detail + ").", p);
+
+        if (fx != null) fx.Explode();
+        p.ForceKill();      // not a hit: Invincible, Grace and Shared Damage do not come into it
+        KillTheOthers(p);   // Hard difficulty: a death takes the other players with it, like any other death
+    }
+
+    // Hard difficulty (DifficultyRules.LinkedDeath): when one player dies, every other player that counts dies with them. Blowing up is a death, so it
+    // follows that rule too (CoopHealth skips it for ForceKill, which is meant for pit falls).
+    private static void KillTheOthers(CoopHealth dead)
+    {
+        if (!DifficultyRules.LinkedDeath) return;
+
+        CoopHealth[] all = CoopHealth.Players.ToArray();
+        for (int i = 0; i < all.Length; i++)
+        {
+            CoopHealth other = all[i];
+            if (other != null && other != dead && other.IsAlive && CoopRules.Counts(other.PlayerNumber)) other.ForceKill();
+        }
+    }
+
+    // ------------------------------------------------------------ water: slow, sparks, damage that grows
+
+    // Wetness goes 0 -> 1 over Water Ramp Seconds in the water, and back down over Water Dry Seconds out of it. It drives the damage and the sparks.
+    private void UpdateWater(int n, CoopHealth p, bool soaking, float dt, string detail)
+    {
+        if (soaking)
+        {
+            wet[n] += dt / Mathf.Max(0.1f, waterRampSeconds);
+
+            // Slow: the controller keeps the strongest slow and the longest time, so asking every frame holds it for as long as they are in the water.
+            TopDownCharacterController walker = ControllerOf(n, p);
+            if (walker != null && waterSlowFactor < 1f) walker.ApplySlow(waterSlowFactor, SlowRefreshSeconds);
+        }
+        else if (wet[n] > 0f)
+        {
+            wet[n] -= waterDrySeconds > 0f ? dt / waterDrySeconds : 1f;
+        }
+        wet[n] = Mathf.Clamp01(wet[n]);
+
+        // The first tick is the moment they step in, at the starting damage.
+        if (soaking && Time.time >= nextTickTime[n])
+        {
+            nextTickTime[n] = Time.time + hazardTickSeconds;
+            HurtByHazard(p, Mathf.Lerp(waterDamage, waterDamageMax, wet[n]), "water", detail);
+        }
+
+        PlayerHazardFx fx = FxOf(n, p, waterSparks && wet[n] > 0f);
+        if (fx != null) fx.SetSparks(waterSparks ? wet[n] : 0f);
+    }
+
+    // ------------------------------------------------------------ helpers for heat and water
+
+    // The PlayerHazardFx on this player. One that is already on the prefab is used; otherwise one is added the first time it is needed.
+    private PlayerHazardFx FxOf(int n, CoopHealth p, bool create)
+    {
+        if (fxOwners[n] != p)
+        {
+            fxOwners[n] = p;
+            fxs[n] = p != null ? p.GetComponent<PlayerHazardFx>() : null;
+        }
+
+        if (fxs[n] == null && create && p != null) fxs[n] = p.gameObject.AddComponent<PlayerHazardFx>();
+        return fxs[n];
+    }
+
+    private TopDownCharacterController ControllerOf(int n, CoopHealth p)
+    {
+        if (controllerOwners[n] != p)
+        {
+            controllerOwners[n] = p;
+            TopDownCharacterController c = p.GetComponent<TopDownCharacterController>();
+            if (c == null) c = p.GetComponentInParent<TopDownCharacterController>();
+            if (c == null) c = p.GetComponentInChildren<TopDownCharacterController>();
+            controllers[n] = c;
+        }
+        return controllers[n];
+    }
+
+    // Cool and dry one player at once (they died).
+    private void ClearHazardState(int n)
+    {
+        heat[n] = 0f;
+        wet[n] = 0f;
+        if (fxs[n] != null) fxs[n].Clear();
+    }
+
+    // Cool and dry everybody at once (a new floor, a restart, hazards switched off).
+    private void ResetHazardState()
+    {
+        for (int n = 1; n <= MaxPlayers; n++) ClearHazardState(n);
+        hazardStateDirty = false;
     }
 
     private void HurtByHazard(CoopHealth player, float amount, string source, string detail)
@@ -476,129 +594,12 @@ public class FloorManager : MonoBehaviour
         player.ApplyDamage(amount);   // goes through CoopHealth: Invincible and the CoopRules still apply
     }
 
-    // ------------------------------------------------------------ lava: the red meter
-
-    // Builds or cools one player's lava heat (0 = their own colour, 1 = fully red = dead). Returns true when the lava just killed them.
-    private bool UpdateLava(int n, CoopHealth p, bool onLava, float dt)
+    // Looks at every hazard tilemap under one point and says whether lava or water is there.
+    private void ReadHazardTiles(Vector2 point, out bool onLava, out bool onWater, out string detail)
     {
-        float heat = lavaHeat[n];
-
-        if (onLava)
-        {
-            // The difficulty scale works like it does for every trap (Easy x0.5, Medium x1, Hard x2); here it is how fast the red builds.
-            heat += dt * DifficultyRules.TrapDamageScale / Mathf.Max(lavaSecondsToDie, 0.05f);
-        }
-        else if (heat > 0f)
-        {
-            heat -= dt / Mathf.Max(lavaCoolSeconds, 0.05f);
-        }
-
-        heat = Mathf.Clamp01(heat);
-        lavaHeat[n] = heat;
-        if (heat < 1f) return false;
-
-        // Fully red: dead. This is a kill, not damage: no hit points are counted down on the way, and the difficulty scale is not applied again.
-        // It still goes through CoopHealth, so Invincible and the CoopRules apply.
-        p.ApplyDamage(Mathf.Max(p.MaxHealth, 1f) * 100f);
-        if (p.IsAlive) return false;   // protected (Invincible...): they stay fully red and it is tried again next frame
-
-        if (logHazards) Debug.Log("FloorManager: Player " + n + " burned up in lava (the sprite reached full red).", p);
-        lavaHeat[n] = 0f;
-        return true;
-    }
-
-    private void ResetAllLava()
-    {
-        for (int n = 1; n <= MaxPlayers; n++) lavaHeat[n] = 0f;
-    }
-
-    // Paints the heat onto the player's own SpriteRenderer (the same one TopDownJump uses by default). While the player is in the air TopDownJump
-    // draws a copy of that renderer and copies its colour every frame, so the red is visible and keeps fading during a jump too.
-    // LateUpdate, after the Animator has picked this frame's sprite. At zero heat the player's own colour is put back exactly once.
-    private void ShowLavaHeat(int n)
-    {
-        float heat = lavaHeat[n];
-        SpriteRenderer sr = lavaRenderer[n];
-
-        if (heat <= 0f)
-        {
-            if (lavaTinted[n])
-            {
-                if (sr != null) sr.color = lavaBaseColor[n];   // cooled all the way (or reset): their own colour back
-                lavaTinted[n] = false;
-                lavaRenderer[n] = null;
-            }
-            return;
-        }
-
-        if (!lavaTinted[n])
-        {
-            CoopHealth p = CoopHealth.Get(n);
-            sr = p != null ? p.GetComponent<SpriteRenderer>() : null;
-            if (sr == null)
-            {
-                if (!warnedNoLavaRenderer)
-                {
-                    warnedNoLavaRenderer = true;
-                    Debug.LogWarning("FloorManager: Player " + n + " has no SpriteRenderer on its own object, so the lava heat can't turn the sprite red. " +
-                                     "Lava still kills when the heat is full.", this);
-                }
-                return;
-            }
-
-            lavaRenderer[n] = sr;
-            lavaBaseColor[n] = sr.color;   // remembered now, while it is still untouched
-            lavaTinted[n] = true;
-        }
-        else if (sr == null)
-        {
-            lavaTinted[n] = false;   // that player object is gone (a new floor or a respawn): start fresh next time
-            return;
-        }
-
-        Color tint = Color.Lerp(lavaBaseColor[n], lavaTint, heat);
-        tint.a = sr.color.a;   // leave any fade the player has alone
-        sr.color = tint;
-    }
-
-    // ------------------------------------------------------------ water: the slow
-
-    // Holds the character at waterSlowFactor of its speed. Called every frame in water; the slow runs out waterSlowSeconds after the last call.
-    private void SlowDown(int n, CoopHealth p)
-    {
-        if (playerWalkerOwners[n] != p)
-        {
-            playerWalkerOwners[n] = p;
-            playerWalkers[n] = p.GetComponent<TopDownCharacterController>();
-        }
-
-        TopDownCharacterController walker = playerWalkers[n];
-        if (walker != null) walker.ApplySlow(waterSlowFactor, waterSlowSeconds);
-    }
-
-    // ------------------------------------------------------------ reading the tiles
-
-    // What ReadHazardTiles found under one point. The tile / sprite are the LAST water or electric tile found (null when none): the Console line
-    // names them when a hit is printed, so no text is built while reading.
-    private struct HazardRead
-    {
-        public bool lava;
-        public bool water;
-        public bool electric;
-        public TileBase waterTile;
-        public Sprite waterSprite;
-        public TileBase electricTile;
-        public Sprite electricSprite;
-    }
-
-    // Looks at every hazard tilemap under one point and says whether lava, water or electricity is there.
-    private HazardRead ReadHazardTiles(Vector2 point)
-    {
-        HazardRead read = default(HazardRead);
-
-        string lava = TileNameCache.NormalizeWanted(lavaName);
-        string water = TileNameCache.NormalizeWanted(waterName);
-        string electric = TileNameCache.NormalizeWanted(electricName);
+        onLava = false;
+        onWater = false;
+        detail = "";
 
         Tilemap[] maps = HazardMaps();
         for (int i = 0; i < maps.Length; i++)
@@ -613,31 +614,200 @@ public class FloorManager : MonoBehaviour
             if (tile == null) continue;
 
             Sprite shown = map.GetSprite(cell);
+            string spriteName = shown != null ? shown.name : "";
+            string names = "tile '" + tile.name + "', sprite '" + spriteName + "'";
 
-            if (TileOrSpriteHas(tile, shown, lava))
+            if (NameHas(tile.name, lavaName) || NameHas(spriteName, lavaName))
             {
-                read.lava = true;
+                onLava = true;
+                detail = names;
             }
-            if (TileOrSpriteHas(tile, shown, water))
+            if (NameHas(tile.name, waterName) || NameHas(spriteName, waterName))
             {
-                read.water = true;
-                read.waterTile = tile;
-                read.waterSprite = shown;
-            }
-            if (TileOrSpriteHas(tile, shown, electric))
-            {
-                read.electric = true;
-                read.electricTile = tile;
-                read.electricSprite = shown;
+                onWater = true;
+                detail = names;
             }
         }
-        return read;
     }
 
-    // Console text for the hazard log lines. Only built when a line is really printed.
-    private static string TileDetail(TileBase tile, Sprite sprite)
+    // Looks at every spike tilemap under one point. True when a spike there hurts right now. note is set whenever ANY spike tile is under the
+    // point (hurting or not), for the Console line; detail says which tile hurt.
+    private bool ReadSpikes(Vector2 point, out string note, out string detail)
     {
-        return "tile '" + tile.name + "', sprite '" + (sprite != null ? sprite.name : "") + "'";
+        note = null;
+        detail = "";
+        bool hurts = false;
+
+        Tilemap[] maps = SpikeMaps();
+        for (int i = 0; i < maps.Length; i++)
+        {
+            Tilemap map = maps[i];
+            if (map == null) continue;
+
+            Vector3Int cell = map.WorldToCell(point);
+            cell.z = 0;
+
+            TileBase tile = map.GetTile(cell);
+            if (tile == null) continue;
+
+            Sprite shown = map.GetSprite(cell);
+            string spriteName = shown != null ? shown.name : "";
+            if (!NameHas(tile.name, spikeName) && !NameHas(spriteName, spikeName)) continue;
+
+            int frame = RawSpikeFrame(map, cell);
+            bool readable = SpikeFramesReadable(map);
+            bool thisHurts = !readable || !Listed(safeSpikeFrames, frame);
+            string names = "Tilemap '" + map.name + "', tile '" + tile.name + "', sprite '" + spriteName + "'";
+
+            note = names + ", frame read " + frame +
+                   (thisHurts ? " -> hurts" : " -> safe frame, no damage") +
+                   (readable ? "" : " (the frame number never changes, so Safe Spike Frames are ignored)");
+
+            if (thisHurts)
+            {
+                hurts = true;
+                detail = names + ", frame " + frame;
+            }
+        }
+        return hurts;
+    }
+
+    // Which frame of the spike the game shows right now: the number at the end of the sprite the Tilemap reports ("spike-trap-16px_strip8_3" -> 3).
+    // If the sprite name has no number, the animation frame of an Animated Tile is used instead. -1 = neither is available.
+    // Whether the number is really LIVE is what the spike probe below checks.
+    private static int RawSpikeFrame(Tilemap map, Vector3Int cell)
+    {
+        Sprite shown = map.GetSprite(cell);
+        int named = FrameNumber(shown != null ? shown.name : "");
+        if (named >= 0) return named;
+
+        return map.GetAnimationFrameCount(cell) > 1 ? map.GetAnimationFrame(cell) : -1;
+    }
+
+    private bool IsSpikeTile(Tilemap map, Vector3Int cell)
+    {
+        TileBase tile = map.GetTile(cell);
+        if (tile == null) return false;
+        if (NameHas(tile.name, spikeName)) return true;
+
+        Sprite shown = map.GetSprite(cell);
+        return shown != null && NameHas(shown.name, spikeName);
+    }
+
+    // False when the frame number of this Tilemap's spikes has been frozen for Spike Stuck Seconds: it can't be trusted to say "retracted".
+    private bool SpikeFramesReadable(Tilemap map)
+    {
+        if (spikeStuckSeconds <= 0f) return true;
+
+        SpikeProbe probe;
+        if (!spikeProbes.TryGetValue(map, out probe) || !probe.found) return true;   // nothing watched yet: trust the number
+        return Time.time - probe.changedAt < spikeStuckSeconds;
+    }
+
+    // Every frame: watch one spike tile per Tilemap and note when its frame number last changed (Time.time, so a pause doesn't count as frozen).
+    private void UpdateSpikeProbes()
+    {
+        if (spikeStuckSeconds <= 0f) return;
+
+        Tilemap[] maps = SpikeMaps();
+        bool anyFound = false;
+        bool allSearched = maps.Length > 0;
+
+        for (int i = 0; i < maps.Length; i++)
+        {
+            Tilemap map = maps[i];
+            if (map == null) continue;
+
+            SpikeProbe probe;
+            if (!spikeProbes.TryGetValue(map, out probe))
+            {
+                probe = new SpikeProbe();
+                spikeProbes.Add(map, probe);
+            }
+
+            if (!probe.found)
+            {
+                if (probe.searched) continue;   // this map has no spike tile (a new floor clears the probes and looks again)
+                probe.searched = true;
+
+                foreach (Vector3Int cell in map.cellBounds.allPositionsWithin)
+                {
+                    if (!IsSpikeTile(map, cell)) continue;
+
+                    probe.found = true;
+                    probe.cell = cell;
+                    probe.tile = map.GetTile(cell);
+                    probe.lastFrame = -2;
+                    probe.changedAt = Time.time;
+                    probe.warned = false;
+
+                    Debug.Log("FloorManager: spikes are read from Tilemap '" + map.name + "' (watching the spike tile at " + cell + ", tile '" + probe.tile.name +
+                              "'). Spikes are looked for on " + (spikeTilemaps != null && spikeTilemaps.Length > 0 ? "the Tilemaps in Spike Tilemaps" : "every Tilemap in the scene") + ".", map);
+                    break;
+                }
+                if (!probe.found) continue;
+            }
+
+            anyFound = true;
+
+            TileBase now = map.GetTile(probe.cell);
+            if (now != probe.tile)
+            {
+                if (IsSpikeTile(map, probe.cell))
+                {
+                    probe.tile = now;         // the same spot, a refreshed tile object: keep watching
+                }
+                else
+                {
+                    probe.found = false;      // the map was repainted: pick a new spike tile next frame
+                    probe.searched = false;
+                    continue;
+                }
+            }
+
+            int frame = RawSpikeFrame(map, probe.cell);
+            if (frame != probe.lastFrame)
+            {
+                probe.lastFrame = frame;
+                probe.changedAt = Time.time;
+                probe.warned = false;
+            }
+            else if (!probe.warned && Time.time - probe.changedAt >= spikeStuckSeconds)
+            {
+                probe.warned = true;
+                Debug.LogWarning("FloorManager: the spike tile at " + probe.cell + " on Tilemap '" + map.name + "' has shown frame " + frame +
+                                 " for " + spikeStuckSeconds + "s without changing (animation frames: " + map.GetAnimationFrameCount(probe.cell) +
+                                 "). The animation can't be read from this tile, so Safe Spike Frames are ignored and every spike tile on it hurts.", map);
+            }
+        }
+
+        // Every Tilemap has been scanned and not one has a spike tile: say so once, so "no damage" can't be a silent mystery.
+        if (!anyFound && allSearched && !warnedNoSpikeTiles)
+        {
+            for (int i = 0; i < maps.Length; i++)
+            {
+                SpikeProbe check;
+                if (maps[i] != null && (!spikeProbes.TryGetValue(maps[i], out check) || !check.searched)) return;
+            }
+            warnedNoSpikeTiles = true;
+            Debug.LogWarning("FloorManager: no spike tile was found on any Tilemap (looking for '" + spikeName + "' in the tile asset name or the sprite name). " +
+                             "If this floor has spikes, set Spike Name to part of their tile or sprite name" +
+                             (spikeTilemaps != null && spikeTilemaps.Length > 0 ? ", and check the Tilemaps listed in Spike Tilemaps." : "."), this);
+        }
+    }
+
+    // The number at the very end of a name: "spike-trap-16px_strip8_2" -> 2.
+    private static int FrameNumber(string spriteName)
+    {
+        if (string.IsNullOrEmpty(spriteName)) return -1;
+
+        int end = spriteName.Length;
+        int start = end;
+        while (start > 0 && char.IsDigit(spriteName[start - 1])) start--;
+        if (start == end) return -1;
+
+        int value;
+        return int.TryParse(spriteName.Substring(start), out value) ? value : -1;
     }
 
     private static bool Listed(int[] list, int value)
@@ -645,22 +815,36 @@ public class FloorManager : MonoBehaviour
         return list != null && System.Array.IndexOf(list, value) >= 0;
     }
 
-    // Capitals, spaces, dashes and underscores are ignored, so "lava" is found in "Lava-16px_strip12_3". Both texts are already normalized
-    // (TileNameCache), and an empty name never matches.
-    private static bool Matches(string normalizedCandidate, string normalizedWanted)
+    // Capitals, spaces, dashes and underscores are ignored, so "lava" is found in "Lava-16px_strip12_3".
+    private static bool NameHas(string candidate, string wanted)
     {
-        return normalizedCandidate.Length > 0 && normalizedWanted.Length > 0 && normalizedCandidate.Contains(normalizedWanted);
+        string a = Normalize(candidate);
+        string b = Normalize(wanted);
+        return a.Length > 0 && b.Length > 0 && a.Contains(b);
     }
 
-    // True when the tile asset's name OR the name of the sprite it shows contains the (normalized) wanted name. A null sprite never matches.
-    private static bool TileOrSpriteHas(TileBase tile, Sprite sprite, string normalizedWanted)
+    private static string Normalize(string text)
     {
-        return Matches(TileNameCache.NormalizedName(tile), normalizedWanted) || Matches(TileNameCache.NormalizedName(sprite), normalizedWanted);
+        if (string.IsNullOrEmpty(text)) return "";
+
+        var sb = new System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsLetterOrDigit(text[i])) sb.Append(char.ToLowerInvariant(text[i]));
+        }
+        return sb.ToString();
     }
 
     private Tilemap[] HazardMaps()
     {
         if (hazardTilemaps != null && hazardTilemaps.Length > 0) return hazardTilemaps;
+        return AllSceneMaps();
+    }
+
+    // Spikes have their own list, so a Hazard Tilemaps list that only names the lava / water map can't hide them.
+    private Tilemap[] SpikeMaps()
+    {
+        if (spikeTilemaps != null && spikeTilemaps.Length > 0) return spikeTilemaps;
         return AllSceneMaps();
     }
 
@@ -704,14 +888,11 @@ public class FloorManager : MonoBehaviour
 
     // ------------------------------------------------------------ hooks for HazardTileFx (read-only)
 
-    /// <summary>The name a tile must contain to count as lava (the same rule that heats).</summary>
+    /// <summary>The name a tile must contain to count as lava (the same rule that hurts).</summary>
     public string LavaName { get { return lavaName; } }
 
-    /// <summary>The name a tile must contain to count as water (the same rule that hurts and slows).</summary>
+    /// <summary>The name a tile must contain to count as water (the same rule that hurts).</summary>
     public string WaterName { get { return waterName; } }
-
-    /// <summary>The name a tile must contain to count as electric (the same rule that hurts).</summary>
-    public string ElectricName { get { return electricName; } }
 
     /// <summary>The Tilemaps hazards are read from: the list you set, or every Tilemap in the scene (refreshed once a second).</summary>
     public Tilemap[] HazardTilemapList { get { return HazardMaps(); } }
@@ -726,10 +907,10 @@ public class FloorManager : MonoBehaviour
         return HazardPoint(n, player);
     }
 
-    /// <summary>The name rule used for lava, water and electricity: capitals, spaces, dashes and underscores don't matter.</summary>
+    /// <summary>The name rule used for lava, water and spikes: capitals, spaces, dashes and underscores don't matter.</summary>
     public static bool TileNameHas(string candidate, string wanted)
     {
-        return Matches(TileNameCache.Normalize(candidate), TileNameCache.NormalizeWanted(wanted));
+        return NameHas(candidate, wanted);
     }
 
     // ------------------------------------------------------------ hooks for the traps (read-only)
@@ -745,31 +926,24 @@ public class FloorManager : MonoBehaviour
         return OnAnyTile(worldPos);
     }
 
-    // ------------------------------------------------------------ update
+    // ------------------------------------------------------------ stray foe check
 
     private void Update()
     {
         if (hazardsEnabled)
         {
+            UpdateSpikeProbes();
             CheckHazards();
         }
-        else
+        else if (hazardStateDirty)
         {
-            ResetAllLava();   // switched off while somebody was heating up: they cool at once
+            ResetHazardState();   // switched off while somebody was hot or wet: the sparks and the red must not stay
         }
 
         if (!removeStrayFoes || Time.time < nextCheckTime) return;
         nextCheckTime = Time.time + checkInterval;
         CheckFoes();
     }
-
-    // After the Animator (and with TopDownJump's own LateUpdate, which copies the colour onto the jump sprite).
-    private void LateUpdate()
-    {
-        for (int n = 1; n <= MaxPlayers; n++) ShowLavaHeat(n);
-    }
-
-    // ------------------------------------------------------------ stray foe check
 
     private void CheckFoes()
     {

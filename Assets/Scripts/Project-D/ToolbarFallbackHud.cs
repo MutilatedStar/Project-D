@@ -22,13 +22,15 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class ToolbarFallbackHud : MonoBehaviour
 {
-    [Header("Size  (scales with the screen height)")]
-    [Tooltip("Slot size in pixels on a 1080 pixel high screen.")]
-    [Min(16f)] [SerializeField] private float slotSize = 56f;
-    [Tooltip("Space between slots, in pixels on a 1080 pixel high screen.")]
-    [Min(0f)] [SerializeField] private float gap = 6f;
-    [Tooltip("Space between the toolbar and the screen edge, in pixels on a 1080 pixel high screen.")]
-    [Min(0f)] [SerializeField] private float margin = 16f;
+    [Header("Size")]
+    [Tooltip("How tall one slot is, as a share of the screen height. 0.09 = 9% (about 97 pixels on a 1080 pixel high screen).")]
+    [Range(0.04f, 0.2f)] [SerializeField] private float slotHeightShare = 0.09f;
+    [Tooltip("A slot is never smaller than this many pixels, even in a small Game window.")]
+    [Min(24f)] [SerializeField] private float minSlotPixels = 48f;
+    [Tooltip("Space between slots, as a share of the slot size.")]
+    [Range(0f, 0.4f)] [SerializeField] private float gapShare = 0.1f;
+    [Tooltip("Space between the toolbar and the screen edge, as a share of the screen height.")]
+    [Range(0f, 0.08f)] [SerializeField] private float marginShare = 0.02f;
 
     [Header("Options")]
     [Tooltip("ON: tools the player has not unlocked yet are drawn dimmed. OFF: they are left out (the other slots keep their place).")]
@@ -45,10 +47,25 @@ public class ToolbarFallbackHud : MonoBehaviour
     {
         if (Event.current.type != EventType.Repaint) return;
 
-        float scale = Screen.height / 1080f;
-        float size = Mathf.Max(24f, slotSize * scale);
-        float space = gap * scale;
-        float edge = margin * scale;
+        // How many players have a toolbar, and the most slots any of them has.
+        int present = 0;
+        int widest = 1;
+        for (int n = 1; n <= MaxPlayers; n++)
+        {
+            SwordController found = SwordController.Get(n);
+            if (found == null) continue;
+            present++;
+            widest = Mathf.Max(widest, found.SwordCount);
+        }
+
+        float edge = Mathf.Max(6f, Screen.height * marginShare);
+        float size = Mathf.Max(minSlotPixels, Screen.height * slotHeightShare);
+
+        // Shrink only if the row would not fit: with two or more players each bar gets under half of the screen width.
+        float room = Screen.width * (present > 1 ? 0.48f : 0.96f) - edge;
+        float fits = room / (widest + (widest - 1) * gapShare);
+        size = Mathf.Max(24f, Mathf.Min(size, fits));
+        float space = size * gapShare;
 
         if (labelStyle == null)
         {
@@ -57,6 +74,7 @@ public class ToolbarFallbackHud : MonoBehaviour
             labelStyle.fontStyle = FontStyle.Bold;
             labelStyle.normal.textColor = Color.white;
             labelStyle.wordWrap = false;
+            labelStyle.padding = new RectOffset(0, 0, 0, 0);
 
             warnStyle = new GUIStyle(GUI.skin.label);
             warnStyle.fontStyle = FontStyle.Bold;

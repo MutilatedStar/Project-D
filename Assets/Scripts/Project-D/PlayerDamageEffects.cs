@@ -1,6 +1,8 @@
 using System;
 using UnityEngine;
+using Cainos.PixelArtTopDown_Basic;
 using Ilumisoft.HealthSystem;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// DAMAGE EFFECTS for the player: smoke and sparks that get worse as health goes down, plus a burst of sparks when the player dies.
@@ -22,8 +24,13 @@ using Ilumisoft.HealthSystem;
 /// TOGGLES (inspector, or from code): EffectsEnabled (everything), SmokeEnabled, SparksEnabled, DeathSparksEnabled.
 /// TESTING: tick Override Health while the game runs and drag Test Percent to watch every stage without taking damage.
 ///
+/// JUMPING: the effects ride along with TopDownJump. While the player is in the air they come out of the raised sprite (not the spot on the
+/// ground) and are drawn exactly where the jumping sprite is drawn, one step above it, so smoke and sparks are never hidden under the jump.
+/// The jump keeps its own top priority; this only reads its draw order and height, it never changes the jump. Turn it off with Follow Jump.
+///
 /// Needs a HealthComponent (Health, or whatever the player uses) on this object or a parent. Leave Health empty to find it by itself.
 /// </summary>
+[DefaultExecutionOrder(100)]   // after TopDownJump's LateUpdate, so the effects read this frame's height and draw order, not last frame's
 [DisallowMultipleComponent]
 [AddComponentMenu("Health System/Player Damage Effects")]
 public class PlayerDamageEffects : MonoBehaviour
@@ -107,15 +114,21 @@ public class PlayerDamageEffects : MonoBehaviour
     [SerializeField] private SpriteRenderer playerSprite;
     [Tooltip("ON: the effects come out of the centre of the sprite. OFF: out of the player's pivot.")]
     public bool anchorToSprite = true;
+    [Tooltip("Optional. The player's TopDownJump. Leave empty to find it on this object or a parent.")]
+    [SerializeField] private TopDownJump jump;
+    [Tooltip("ON: while the player jumps, the effects rise with the sprite and are drawn above the jumping sprite, on the jump's air layer. " +
+             "OFF: they stay on the ground position and the normal layer.")]
+    public bool followJump = true;
     [Tooltip("Moves where the effects come out, in world units (up = smoke from the head).")]
     public Vector2 offset = Vector2.zero;
     [Tooltip("Scales every size, speed and distance in this script at once.")]
     [Min(0.05f)] public float effectScale = 1f;
 
     [Header("Draw order")]
-    [Tooltip("Sorting Layer NAME for the effects. Empty = the same Sorting Layer as the player's sprite (it follows if that changes, like when climbing a level).")]
+    [Tooltip("Sorting Layer NAME for the effects. Empty = the same Sorting Layer as the player's sprite (it follows if that changes, like when climbing a level). " +
+             "While jumping with Follow Jump on, the jump's air layer is used instead, whatever is typed here.")]
     public string sortingLayer = "";
-    [Tooltip("Added to the player sprite's Order In Layer (or used as is when a Sorting Layer name is typed above).")]
+    [Tooltip("Added to the Order In Layer the player's sprite is drawn at (on the ground and in the air), or used as is on the ground when a Sorting Layer name is typed above.")]
     public int orderOffset = 1;
 
     [Header("Testing")]
@@ -134,6 +147,8 @@ public class PlayerDamageEffects : MonoBehaviour
 
     private ParticleSystem smokePS;
     private ParticleSystem sparkPS;
+    private SortingGroup jumpGroup;   // the raised copy of the sprite TopDownJump draws while the player is in the air
+    private float jumpGroupSearch;
 
     private float curSmokeRate;
     private float curSmokeSize = 0.35f;
@@ -165,7 +180,8 @@ public class PlayerDamageEffects : MonoBehaviour
         if (health == null) health = GetComponentInParent<HealthComponent>();
         if (health == null) Debug.LogWarning("PlayerDamageEffects on '" + name + "': no HealthComponent found. Drag one into Health, or use Override Health to test.", this);
 
-        if (playerSprite == null) playerSprite = GetComponentInChildren<SpriteRenderer>();
+        if (jump == null) jump = GetComponentInParent<TopDownJump>();
+        if (playerSprite == null) playerSprite = FindBodySprite();
 
         smokePS = CreateSystem("Damage Smoke", transform, false, false);
         sparkPS = CreateSystem("Damage Sparks", transform, true, false);
@@ -188,6 +204,7 @@ public class PlayerDamageEffects : MonoBehaviour
         bool alive;
         Percent(out alive);
         dead = !alive;   // a player that starts empty does not "die" on the first frame
+        FindJumpGroup();   // TopDownJump builds its sprite copy in its own Awake, so it exists by now
         ApplyLook();
         smokePS.Play();
         sparkPS.Play();
@@ -340,9 +357,74 @@ public class PlayerDamageEffects : MonoBehaviour
 
     // ------------------------------------------------------------ position and sorting
 
+    // The sprite the effects are centred on: the one on the player itself (what TopDownJump uses by default), otherwise the first one
+    // below it that is not the jump's own raised copy or shadow.
+    private SpriteRenderer FindBodySprite()
+    {
+        SpriteRenderer own = GetComponent<SpriteRenderer>();
+        if (own != null) return own;
+
+        SpriteRenderer[] all = GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i].GetComponentInParent<SortingGroup>() != null && all[i].name == "JumpSprite") continue;
+            if (all[i].name == "JumpShadow") continue;
+            return all[i];
+        }
+        return null;
+    }
+
+    private void FindJumpGroup()
+    {
+        jumpGroup = null;
+        if (jump == null) return;
+
+        SortingGroup[] groups = jump.GetComponentsInChildren<SortingGroup>(true);
+        for (int i = 0; i < groups.Length; i++)
+        {
+            if (groups[i].name != "JumpVisual") continue;
+            jumpGroup = groups[i];
+            return;
+        }
+    }
+
+    // True while TopDownJump is showing its raised copy of the sprite (in a jump, or a fall).
+    private bool JumpCopyShown()
+    {
+        if (!followJump || jump == null) return false;
+
+        if (jumpGroup == null)
+        {
+            // Not found yet (it is made when the jump wakes up): look again about once a second
+            jumpGroupSearch -= Time.deltaTime;
+            if (jumpGroupSearch <= 0f)
+            {
+                jumpGroupSearch = 1f;
+                FindJumpGroup();
+            }
+            if (jumpGroup == null) return false;
+        }
+
+        return jumpGroup.gameObject.activeInHierarchy;
+    }
+
     private Vector3 AnchorPosition()
     {
-        Vector3 p = (anchorToSprite && playerSprite != null) ? playerSprite.bounds.center : transform.position;
+        Vector3 p = transform.position;
+
+        if (anchorToSprite && playerSprite != null && playerSprite.sprite != null)
+        {
+            // The middle of the sprite as drawn. Taken from the sprite itself, so it stays right while the renderer is switched off
+            // (the jump hides it and draws a raised copy, and a blink also turns it off).
+            Vector3 c = playerSprite.sprite.bounds.center;
+            if (playerSprite.flipX) c.x = -c.x;
+            if (playerSprite.flipY) c.y = -c.y;
+            p = playerSprite.transform.TransformPoint(c);
+        }
+
+        // In the air the sprite is drawn higher than the body: come out of the sprite, not out of the spot on the ground
+        if (followJump && jump != null) p.y += jump.Height;
+
         p.x += offset.x * effectScale;
         p.y += offset.y * effectScale;
         p.z = transform.position.z;
@@ -351,6 +433,15 @@ public class PlayerDamageEffects : MonoBehaviour
 
     private void GetSorting(out int layerId, out int order)
     {
+        // While the jump draws its raised sprite, the effects use the very same layer, one step higher. That way they are over the
+        // jumping sprite (and over whatever it flies over), and when two players jump, each keeps its own effects on top of itself.
+        if (JumpCopyShown())
+        {
+            layerId = jumpGroup.sortingLayerID;
+            order = jumpGroup.sortingOrder + orderOffset;
+            return;
+        }
+
         if (string.IsNullOrEmpty(sortingLayer))
         {
             layerId = playerSprite != null ? playerSprite.sortingLayerID : 0;

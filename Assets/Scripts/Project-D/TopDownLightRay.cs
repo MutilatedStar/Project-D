@@ -5,6 +5,7 @@ using UnityEngine;
 /// A fake top-down LIGHT RAY, placed with an empty object. It does two things:
 ///
 ///   1. It draws a soft patch of light (optionally streaked with rays, like sun coming through a window or a crack in the ceiling).
+///      With Animate Rays ON the rays drift sideways, change shape, and fade in and out, the way god rays do.
 ///   2. It HIDES the shadows laid over its area: DepthEdgeShadows (lower tiles beside higher ones) and FakeDepthShadows (the angled
 ///      3D shadow of everything) both fade out inside it, so the lit floor is never darkened. Shadows of sprites that walk into the
 ///      light fade away smoothly as they enter it.
@@ -14,6 +15,14 @@ using UnityEngine;
 ///   2. Move / rotate / scale the object to cover the lit area. You can also type Size here. The yellow outline in the Scene view
 ///      shows the area and the arrow shows which way the rays travel.
 ///   3. Make as many as you like (copy and paste the object). Zones may overlap: the brightest one wins for hiding shadows.
+///
+/// ANIMATION (the Animation section in the Inspector)
+///   Animate Rays   master switch. OFF = still rays, like before.
+///   Drift Speed    the rays slide sideways (negative = the other way).
+///   Shift Speed    the rays slowly change shape, so they never look like a repeating pattern.
+///   Ray Fade       how far single rays fade out and back in (0 = they never fade).
+///   Light Fade     how far the WHOLE light dims and returns (a cloud passing the sun).
+///   Animation Fps  how often the picture is redrawn. 20 looks smooth and keeps it cheap.
 ///
 /// DRAW ORDER: the light is a sprite. Leave Sorting Layer EMPTY and it is drawn on the TOP-MOST Sorting Layer, so it always shows over
 /// the whole world. To light only one level, type that level's Sorting Layer name and raise Order In Layer above its shadows.
@@ -89,6 +98,24 @@ public class TopDownLightRay : MonoBehaviour
     [Min(0f)] public float shimmerSpeed = 0.5f;
     [Range(0f, 0.5f)] public float shimmerAmount = 0.12f;
 
+    [Header("Animation")]
+    [Tooltip("ON: the rays drift, change shape and fade in and out, like real god rays. OFF: the rays stand still.")]
+    public bool animateRays = true;
+    [Tooltip("How fast the rays slide sideways. Negative = the other way. 0 = they do not slide.")]
+    public float driftSpeed = 0.35f;
+    [Tooltip("How fast the rays slowly change shape. 0 = the shape stays.")]
+    [Min(0f)] public float shiftSpeed = 0.15f;
+    [Tooltip("How far single rays fade out and back in. 0 = they never fade, 1 = they can vanish completely.")]
+    [Range(0f, 1f)] public float rayFade = 0.6f;
+    [Tooltip("How fast single rays fade in and out.")]
+    [Min(0f)] public float rayFadeSpeed = 0.3f;
+    [Tooltip("How far the WHOLE light dims and comes back, like a cloud passing. 0 = steady.")]
+    [Range(0f, 1f)] public float lightFade = 0.3f;
+    [Tooltip("How fast the whole light dims and returns.")]
+    [Min(0f)] public float lightFadeSpeed = 0.25f;
+    [Tooltip("How many times a second the rays are redrawn. 20 is smooth and cheap.")]
+    [Range(5, 60)] public int animationFps = 20;
+
     [Header("Draw order")]
     [Tooltip("Sorting Layer NAME the light is drawn on. Empty = the top-most Sorting Layer (over everything in the world).")]
     public string sortingLayer = "";
@@ -97,6 +124,12 @@ public class TopDownLightRay : MonoBehaviour
     // ------------------------------------------------------------ internals
 
     private const int TextureSize = 128;
+    private const int ProfileSize = 256;
+
+    private readonly float[] profile = new float[ProfileSize];   // brightness of the rays, side to side, right now
+    private Color32[] pixels;
+    private float nextFrame;
+    private bool builtAnimated;
 
     private GameObject visual;
     private SpriteRenderer spriteRenderer;
@@ -161,12 +194,15 @@ public class TopDownLightRay : MonoBehaviour
         if (visual == null) return;
         if (!visual.activeSelf) visual.SetActive(true);
 
+        // The picture is redrawn when a setting changes, and a few times a second while the rays are animated.
         float localAngle = DesiredLocalAngle();
         if (float.IsNaN(builtAngle) ||
             Mathf.Abs(Mathf.DeltaAngle(localAngle, builtAngle)) > 0.25f ||
             builtShape != shape || builtSoftness != softness || builtRays != rays ||
-            builtContrast != rayContrast || builtFade != fadeAlongRay)
+            builtContrast != rayContrast || builtFade != fadeAlongRay ||
+            builtAnimated != animateRays || (animateRays && Time.time >= nextFrame))
         {
+            nextFrame = Time.time + 1f / Mathf.Max(1, animationFps);
             RebuildTexture(localAngle);
         }
 
@@ -174,6 +210,11 @@ public class TopDownLightRay : MonoBehaviour
         ApplySorting();
 
         float f = 1f + Mathf.Sin(Time.time * shimmerSpeed * 6.2832f + phase) * shimmerAmount;
+        if (animateRays)
+        {
+            // The whole light slowly dims and comes back.
+            f *= 1f - lightFade * Mathf.Clamp01(Mathf.PerlinNoise(seed + 5.1f, Mathf.Repeat(Time.time * lightFadeSpeed, 256f)));
+        }
         Color c = lightColor;
         c.a = Mathf.Clamp01(brightness * f);
         spriteRenderer.color = c;
@@ -244,6 +285,33 @@ public class TopDownLightRay : MonoBehaviour
                   "\", order " + orderInLayer + ", size " + size + ".", this);
     }
 
+    // How bright the rays are from one side to the other, at this moment. Drifting slides the noise sideways, shifting moves it
+    // through its second axis (so the shapes change), and fading dims single rays on a slower noise of their own.
+    private void BuildProfile()
+    {
+        float t = animateRays ? Time.time : 0f;
+        for (int i = 0; i < ProfileSize; i++)
+        {
+            float across = i / (ProfileSize - 1f) * 3f - 1.5f;
+            float ray = 1f;
+            if (rays > 0 && rayContrast > 0f)
+            {
+                float nx = seed + (across * 0.5f + 0.5f) * rays - driftSpeed * t;
+                float ny = seed * 0.37f + shiftSpeed * t;
+                float n = Mathf.PerlinNoise(Mathf.Repeat(nx, 256f), Mathf.Repeat(ny, 256f));
+                float beam = Mathf.Clamp01((n - 0.2f) / 0.6f);
+
+                if (animateRays)
+                {
+                    float g = Mathf.PerlinNoise(Mathf.Repeat(nx * 0.8f + 31.7f, 256f), Mathf.Repeat(rayFadeSpeed * t + 17.3f, 256f));
+                    beam *= Mathf.Lerp(1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.7f, g)), rayFade);
+                }
+                ray = Mathf.Lerp(1f, beam, rayContrast);
+            }
+            profile[i] = ray;
+        }
+    }
+
     private void RebuildTexture(float localAngle)
     {
         if (texture == null)
@@ -253,12 +321,13 @@ public class TopDownLightRay : MonoBehaviour
             texture.filterMode = FilterMode.Bilinear;
             texture.hideFlags = HideFlags.HideAndDontSave;
         }
+        if (pixels == null) pixels = new Color32[TextureSize * TextureSize];
+        BuildProfile();
 
         float a = localAngle * Mathf.Deg2Rad;
         float ca = Mathf.Cos(a);
         float sa = Mathf.Sin(a);
 
-        Color32[] px = new Color32[TextureSize * TextureSize];
         for (int y = 0; y < TextureSize; y++)
         {
             for (int x = 0; x < TextureSize; x++)
@@ -266,29 +335,26 @@ public class TopDownLightRay : MonoBehaviour
                 float u = (x + 0.5f) / TextureSize * 2f - 1f;
                 float v = (y + 0.5f) / TextureSize * 2f - 1f;
 
-                float edge = ShapeValue(u, v);
                 float across = -u * sa + v * ca;   // sideways across the rays
                 float along = u * ca + v * sa;     // the way the rays travel
 
-                float ray = 1f;
-                if (rays > 0 && rayContrast > 0f)
-                {
-                    float n = Mathf.PerlinNoise(seed + (across * 0.5f + 0.5f) * rays, seed * 0.37f);
-                    ray = Mathf.Lerp(1f, Mathf.Clamp01((n - 0.2f) / 0.6f), rayContrast);
-                }
+                float p = Mathf.Clamp01((across + 1.5f) / 3f) * (ProfileSize - 1);
+                int i = Mathf.Min((int)p, ProfileSize - 2);
+                float ray = Mathf.Lerp(profile[i], profile[i + 1], p - i);
 
                 float fade = 1f - fadeAlongRay * Mathf.Clamp01(along * 0.5f + 0.5f);
-                byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(edge * ray * fade) * 255f);
-                px[y * TextureSize + x] = new Color32(255, 255, 255, alpha);
+                byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(ShapeValue(u, v) * ray * fade) * 255f);
+                pixels[y * TextureSize + x] = new Color32(255, 255, 255, alpha);
             }
         }
 
-        texture.SetPixels32(px);
+        texture.SetPixels32(pixels);
         texture.Apply(false);
 
+        // FullRect: otherwise the sprite's outline mesh can clip rays that move.
         if (sprite == null)
         {
-            sprite = Sprite.Create(texture, new Rect(0f, 0f, TextureSize, TextureSize), new Vector2(0.5f, 0.5f), TextureSize);
+            sprite = Sprite.Create(texture, new Rect(0f, 0f, TextureSize, TextureSize), new Vector2(0.5f, 0.5f), TextureSize, 0, SpriteMeshType.FullRect);
             sprite.hideFlags = HideFlags.HideAndDontSave;
         }
         if (spriteRenderer != null) spriteRenderer.sprite = sprite;
@@ -299,6 +365,7 @@ public class TopDownLightRay : MonoBehaviour
         builtRays = rays;
         builtContrast = rayContrast;
         builtFade = fadeAlongRay;
+        builtAnimated = animateRays;
     }
 
     private void ApplySorting()

@@ -1,0 +1,35 @@
+using UnityEngine;
+using System;
+public static class T {
+    static int fails = 0;
+    static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS  " : "FAIL  ") + what); if (!ok) fails++; }
+    public static int Main() {
+        var ids = new System.Collections.Generic.HashSet<string>();
+        for (int n = 1; n <= PolarityRoomLibrary.Count; n++) ids.Add(PolarityRoomLibrary.StageIdFor(n));
+        Check(PolarityRoomLibrary.Count == 5, "five rooms in the library");
+        Check(ids.Count == 5, "five distinct stage ids: " + string.Join(", ", ids));
+        Check(PolarityRoomLibrary.IsRoomStageId("intake-bay") && PolarityRoomLibrary.IsRoomStageId("reactor-core"), "room ids are recognised as available");
+        Check(!PolarityRoomLibrary.IsRoomStageId("stage-0") && !PolarityRoomLibrary.IsRoomStageId("pvp-arena-1") && !PolarityRoomLibrary.IsRoomStageId(""), "old stage / PVP arena / empty ids are NOT available");
+        string[] expected = { "Intake Bay", "Cable Run", "Pillar Hall", "Live Wire Junction", "Reactor Core" };
+        for (int n = 1; n <= 5; n++) Check(PolarityRoomLibrary.Get(n).Name == expected[n - 1], "room " + n + " is named " + expected[n - 1]);
+        Check(PolarityRoomLibrary.Get(0).Number == 1 && PolarityRoomLibrary.Get(9).Number == 5, "out-of-range room numbers clamp to 1..5");
+        int total = 0;
+        for (int n = 1; n <= 5; n++) { foreach (var r in PolarityRoomLibrary.Get(n).Rows) foreach (char c in r) if (c == 'C') total++; }
+        Check(total == 6, "crates in the maps: 1+1+1+1+2 = 6 (got " + total + ")");
+
+        PolarityRun.ResetRun(); PolarityRun.BeginRoom(); PolarityRun.AddCore(); PolarityRun.AddCore();
+        Check(PolarityRun.RoomCores == 2 && PolarityRun.RunCores == 2, "cores count up per room and per run");
+        PolarityRun.AbandonAttempt();
+        Check(PolarityRun.RoomCores == 0 && PolarityRun.RunCores == 0, "restarting a room takes its cores back out of the run total");
+        PolarityRun.BeginRoom(); PolarityRun.AddCore(); PolarityRun.CompleteRoom(500);
+        PolarityRun.BeginRoom(); PolarityRun.AddCore(); PolarityRun.CompleteRoom(700);
+        Check(PolarityRun.RunScore == 1200 && PolarityRun.RoomsCleared == 2 && PolarityRun.RunCores == 2 && PolarityRun.RoomCores == 1, "run score / rooms cleared / run cores accumulate across rooms; room cores reset each room");
+        PolarityRun.ResetRun();
+        Check(PolarityRun.RunScore == 0 && PolarityRun.RunCores == 0 && PolarityRun.RoomsCleared == 0, "a fresh run zeroes everything");
+
+        Vector2[] tri = PolarityArt.TrianglePoints(1);
+        Check(tri.Length == 3, "bevel triangle has 3 collider points");
+        Console.WriteLine(fails == 0 ? "ALL PASSED" : (fails + " FAILED"));
+        return fails;
+    }
+}

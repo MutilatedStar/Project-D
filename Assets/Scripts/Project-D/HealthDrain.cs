@@ -37,6 +37,16 @@ namespace Ilumisoft.HealthSystem
         bool started;         // ignores the heal Health.Awake does when it sets the starting health
 
         public bool DrainEnabled { get { return drainEnabled; } set { drainEnabled = value; } }
+
+        /// <summary>
+        /// Sets the drain from code (Polarity Shift's rooms use it, so each room can set its own battery drain). Everything else keeps working as before.
+        /// </summary>
+        public void Configure(float amountPerTick, float secondsBetweenTicks, float pauseSecondsAfterHeal)
+        {
+            drainAmount = Mathf.Max(0f, amountPerTick);
+            tickInterval = Mathf.Max(0.05f, secondsBetweenTicks);
+            pauseAfterHeal = Mathf.Max(0f, pauseSecondsAfterHeal);
+        }
         public bool IsPaused { get { return pauseTimer > 0f; } }
         public float PauseTimeRemaining { get { return Mathf.Max(0f, pauseTimer); } }
 
