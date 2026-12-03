@@ -8,30 +8,27 @@ using Ilumisoft.HealthSystem;
 // NOTE: no "using System;" on purpose. It makes "Random" ambiguous with UnityEngine.Random.
 
 /// <summary>
-/// The look and sound of electric tiles. Put it on ONE empty object in the scene (FloorManager finds the same tiles it shocks with, so
-/// what sparks is exactly what hurts). It builds everything else by itself: no prefabs, NO MATERIAL TO MAKE, nothing to wire up except
-/// the sound clips. (The glow materials are made from HazardGlow.shader while the game runs.
+/// The look and sound of lava and water tiles. Put it on ONE empty object in the scene (FloorManager finds the same tiles
+/// it hurts with, so what glows is exactly what burns). It builds everything else by itself: no prefabs, NO MATERIAL TO MAKE,
+/// nothing to wire up except the sound clips. (The glow materials are made from HazardGlow.shader while the game runs.
 /// Don't put that shader on your Tilemaps: this script uses it on its own sprites.)
 ///
-///   SPARKS      small bright pieces that jump out of the electric tiles: at random times, with no help from anybody (AMBIENT); a few on
-///               EVERY STEP a player takes on it; and a bigger burst when a player steps on. Every kind has its own level: Off / Low / Medium / High.
-///               A spark is white-hot for an instant, then settles to yellow. It crackles as it jumps (it jitters and flickers) and it carries a
-///               small yellow halo of its own. Sparks are drawn in front of the characters, but they never land on or pass over a wall.
-///   GLOW        a soft yellow fake light for a top-down sprite game, in two soft layers baked from the tile shapes: a main colour and a
-///               brighter highlight colour that breathe out of step, so bright patches seem to drift over the floor. The light BLEEDS out of
-///               the electric tiles onto the tiles around it ("Glow Bleed", in tiles) but never onto or past a wall: it is cut off clean
-///               at the wall's edge and does not wrap through it. It is drawn in front of the characters, so a player standing on electricity
-///               is lit by it. "Opacity" on Electric and "Glow Opacity (all)" set how strong it is.
-///               THE GLOW FOLLOWS THE SPARKS: every time a spark jumps, the glow near it flashes. It brightens and turns hotter (towards
-///               "Glow Flash"), then settles back. It also crackles with little flickers all the time. "Glow Spark Boost" sets how much a
-///               spark changes it. Tick "Glow Always" on Electric to stop the slow breathing: the glow then stays on at a steady strength
-///               (sparks still flash it).
+///   GLOW        a fake light for a top-down sprite game, in two soft layers baked from the tile shapes: a main colour and a
+///               brighter highlight colour that breathe out of step, so bright patches seem to drift over the pool. The light BLEEDS
+///               out of the pool onto the tiles around it ("Glow Bleed", in tiles) but never onto or past a wall: it is cut off clean
+///               at the wall's edge and does not wrap through it. It is drawn in front of the characters, so a player standing in
+///               lava is lit by it. "Opacity" on Lava and Water and "Glow Opacity (all)" set how strong it is.
+///               Tick "Glow Always" on Lava and / or Water to stop the breathing: the glow then stays on at a steady strength.
 ///               By default it is drawn as a plain see-through overlay: nothing to set up, and it can't disturb your cameras.
 ///               OPTIONAL and experimental: tick "Shader Glow" to draw it with HazardGlow.shader instead, for a brighter ADDITIVE
 ///               light or a SOFT LIGHT that tints the art underneath (see "Glow Mode"). How that looks depends on your render pipeline
-///               and camera setup. If anything looks wrong, untick it. The sparks' halos use the same material.
-///   SOUND       a step sound on every step over an electric tile, and a zap sound when they step on. Put clips into
-///               "Step Clips" / "Splash Clips" on Electric; one is picked at random each time. If only one of the two lists
+///               and camera setup. If anything looks wrong, untick it.
+///   PARTICLES   small square pieces that take the colour of a random pixel of the tile's own sprite and hop out of the tile:
+///               slowly, at random times, with no help from anybody (AMBIENT); a few on EVERY STEP a player takes on it; and a
+///               bigger splash when a player steps in. Every kind has its own level: Off / Low / Medium / High.
+///               Pieces are drawn in front of the characters, but they never land on or pass over a wall.
+///   SOUND       a step sound on every step over lava or water, and a splash sound when they step in. Put clips into
+///               "Step Clips" / "Splash Clips" on Lava and Water; one is picked at random each time. If only one of the two lists
 ///               has clips, it is used for both.
 ///
 /// A STEP is a fixed distance walked on the tile (see "Step Distance"), so running makes quicker steps, standing still makes none.
@@ -40,15 +37,15 @@ using Ilumisoft.HealthSystem;
 /// (for example from a settings menu): EffectsEnabled, GlowEnabled, ParticlesEnabled, SoundEnabled.
 ///
 /// PAUSE: like the foes, everything holds still while the game is held: PauseManager's offline pause (PauseManager.IsFrozen),
-/// the stairs menu / notebook (FoeController.IsPaused, MenuController.IsOpen) or Time.timeScale at 0. Sparks freeze in mid-jump,
+/// the stairs menu / notebook (FoeController.IsPaused, MenuController.IsOpen) or Time.timeScale at 0. Pieces freeze in mid-hop,
 /// the glow stops breathing, no new sound starts and sounds already playing are paused, then all of it carries on.
 /// ONLINE multiplayer keeps running behind the pause menu (PauseManager.IsFrozen is false there), the same as the foes do.
 /// You can also drag this component into PauseManager's "World Scripts": it holds still when switched off too.
 ///
-/// WALLS AND LAYERS: the effects are drawn on the players' sorting layer, a little above the highest player, so sparks and glow
-/// can go in front of the characters. Walls are found by themselves (Tilemaps with a solid Tilemap Collider 2D); a spark is never
+/// WALLS AND LAYERS: the effects are drawn on the players' sorting layer, a little above the highest player, so pieces and glow
+/// can go in front of the characters. Walls are found by themselves (Tilemaps with a solid Tilemap Collider 2D); a piece is never
 /// started in a wall or sent through one, and the glow stops at walls. If a wall Tilemap is drawn in front of the players,
-/// the effects are kept just below it. If something that is not a wall gets taken for one (a player stands on an electric tile "inside" it),
+/// the effects are kept just below it. If something that is not a wall gets taken for one (a player stands on lava "inside" it),
 /// it is dropped from the walls after half a second and a warning tells you which Tilemap it was. Fill in "Wall Tilemaps" and / or
 /// "Wall Mask" to set the walls yourself.
 ///
@@ -56,14 +53,11 @@ using Ilumisoft.HealthSystem;
 /// a sprite's pivot on its "Tile Anchor", so a sprite with a corner pivot sits off its cell). If the glow still sits a little off, use
 /// "Glow Offset" (world units) to nudge it.
 ///
-/// If something does not show up, look at the one line this script writes to the Console when it starts: it says how many electric
-/// tiles it found, which Tilemaps count as walls, where it draws, and whether the glow shader was found.
+/// If something does not show up, look at the one line this script writes to the Console when it starts: it says how many lava and
+/// water tiles it found, which Tilemaps count as walls, where it draws, and whether the glow shader was found.
 ///
 /// Sprite textures do NOT need Read/Write enabled: if a texture can't be read directly, the colours are read back from the GPU.
 /// Test: in Play mode, right-click this component's header > "Rebuild Now" after you change tiles by hand.
-///
-/// Components that were added BEFORE the electric update keep the old numbers a scene stored (slow, floaty hops, for example). Right-click the
-/// header > "Reset Electric Look" to load the new spark and glow numbers.
 /// </summary>
 [DisallowMultipleComponent]
 public class HazardTileFx : MonoBehaviour
@@ -81,7 +75,7 @@ public class HazardTileFx : MonoBehaviour
         SoftLightAndAdditive    // soft light for the main colour, additive for the shimmering highlight
     }
 
-    /// <summary>Everything that can be set for the electric tile: glow, sparks and sound.</summary>
+    /// <summary>Everything that can be set for ONE kind of tile (shown once for Lava and once for Water).</summary>
     [System.Serializable]
     public class Look
     {
@@ -89,7 +83,7 @@ public class HazardTileFx : MonoBehaviour
         public bool enabled = true;
 
         [Header("Glow")]
-        [Tooltip("The soft yellow light over the tiles.")]
+        [Tooltip("The fake light over the tiles.")]
         public bool glow = true;
         [Tooltip("The main colour of the light.")]
         public Color glowColour = Color.white;
@@ -105,41 +99,14 @@ public class HazardTileFx : MonoBehaviour
         [Range(0f, 1f)] public float glowPulse = 0.35f;
         [Tooltip("Seconds for one slow breath of the glow. Ignored when Glow Always is ticked.")]
         [Min(0.2f)] public float glowPulseSeconds = 3.5f;
-        [Tooltip("The colour the glow turns towards at the moment a spark jumps. It then settles back to the main colour.")]
-        public Color glowFlash = new Color(1f, 1f, 0.85f);
-        [Tooltip("How much a spark brightens the glow near it. 0 = sparks do not change the glow, 1 = the glow nearly doubles for an instant.")]
-        [Range(0f, 2f)] public float glowSparkBoost = 0.8f;
-        [Tooltip("Seconds the glow takes to settle back after a spark.")]
-        [Min(0.05f)] public float glowSparkSeconds = 0.3f;
-        [Tooltip("How much the glow crackles on its own, all the time: fast little flickers. 0 = none.")]
-        [Range(0f, 1f)] public float glowFlicker = 0.2f;
 
-        [Header("Sparks: how often")]
-        [Tooltip("How often a spark jumps out of the tiles on its own, at random times. Only tiles on screen are used.")]
+        [Header("Particles")]
+        [Tooltip("How often a piece hops out of the tiles on its own (slow, at random times). Only tiles on screen are used.")]
         public FxLevel ambientLevel = FxLevel.Medium;
-        [Tooltip("How many sparks jump out on every STEP on this tile, and how big the burst is when a player steps on.")]
+        [Tooltip("How many pieces pop out on every STEP on this tile, and how big the splash is when a player steps in.")]
         public FxLevel walkingLevel = FxLevel.Medium;
-        [Tooltip("The colour of a spark when it takes its colour from the tile art (Sparks Use Tile Colours) and the sprite pixels can't be read at all.")]
+        [Tooltip("The colour of a piece if the tile's sprite pixels can't be read at all.")]
         public Color fallbackColour = Color.white;
-
-        [Header("Sparks: look")]
-        [Tooltip("The colours a spark can be (one is picked at random for each). A spark starts white-hot and settles to its colour. Empty = the tile's own colours.")]
-        public Color[] sparkColours =
-        {
-            new Color(1f, 0.93f, 0.3f),
-            new Color(1f, 1f, 0.75f),
-            new Color(1f, 0.78f, 0.2f)
-        };
-        [Tooltip("ON: sparks take the colour of a random pixel of the tile's own art instead of Spark Colours.")]
-        public bool sparksUseTileColours = false;
-        [Tooltip("How much a spark flickers as it flies. 0 = steady, 1 = it blinks hard.")]
-        [Range(0f, 1f)] public float sparkFlicker = 0.6f;
-        [Tooltip("How far a spark jitters off its path every frame, in pixels: the crackle. 0 = a smooth arc. Never more than Wall Padding allows.")]
-        [Min(0f)] public float sparkJitterPixels = 1.5f;
-        [Tooltip("Size of the small glow each spark carries with it, in pixels across. 0 = no halo.")]
-        [Min(0f)] public float sparkHaloPixels = 22f;
-        [Tooltip("How strong that halo is: 0 = invisible, 1 = as strong as it gets. Follows the glow switches.")]
-        [Range(0f, 1f)] public float sparkHaloOpacity = 0.55f;
 
         [Header("Sound")]
         [Tooltip("Step sound and splash sound on or off for this tile.")]
@@ -161,16 +128,19 @@ public class HazardTileFx : MonoBehaviour
     [SerializeField] private bool effectsEnabled = true;
     [Tooltip("The fake light over the tiles.")]
     [SerializeField] private bool glowEnabled = true;
-    [Tooltip("The sparks that jump out of the tiles (ambient, steps and the burst when a player steps on).")]
+    [Tooltip("The pieces that hop out of the tiles (ambient, steps and splash).")]
     [SerializeField] private bool particlesEnabled = true;
     [Tooltip("Step and splash sounds.")]
     [SerializeField] private bool soundEnabled = true;
-    [Tooltip("ON: the glow is drawn in front of the characters, so a player standing on electricity is lit by it. " +
+    [Tooltip("ON: the glow is drawn in front of the characters, so a player standing in lava is lit by it. " +
              "OFF: the glow sits on the tiles, behind the characters.")]
     [SerializeField] private bool glowOverCharacters = true;
 
-    [Header("Electric")]
-    [SerializeField] private Look electric = NewElectricLook();
+    [Header("Lava")]
+    [SerializeField] private Look lava = NewLavaLook();
+
+    [Header("Water")]
+    [SerializeField] private Look water = NewWaterLook();
 
     [Header("Glow: look")]
     [Tooltip("OFF (default): the glow is a plain see-through overlay. ON: it is drawn with HazardGlow.shader, which gives the Additive and Soft Light modes below. " +
@@ -179,13 +149,13 @@ public class HazardTileFx : MonoBehaviour
     [Tooltip("Only used with Shader Glow ticked. Additive = hot and bright. Soft Light = tints and brightens the art underneath, keeping its detail. " +
              "Both = soft light plus an additive shimmer.")]
     [SerializeField] private GlowMode glowMode = GlowMode.Additive;
-    [Tooltip("Opacity of ALL glow (and of the sparks' halos), on top of the Opacity of Electric. 1 = as set there, 0 = no glow at all.")]
+    [Tooltip("Opacity of ALL glow, on top of the Opacity of Lava and Water. 1 = as set there, 0 = no glow at all.")]
     [SerializeField, Range(0f, 1f)] private float glowOpacityAll = 1f;
     [Tooltip("0 = smooth light. 3 to 8 = the light is cut into that many hard steps of brightness, which suits pixel art.")]
     [SerializeField, Range(0, 8)] private int glowBands = 0;
 
     [Header("Glow: bleed and shape")]
-    [Tooltip("How far the light reaches OUT of the electric tiles onto the tiles around it, in tiles. 0 = it stays exactly on the electric tiles. " +
+    [Tooltip("How far the light reaches OUT of the lava / water onto the tiles around it, in tiles. 0 = it stays exactly on the lava / water tiles. " +
              "It is cut off at walls and never goes through them.")]
     [SerializeField, Range(0f, 3f)] private float glowBleed = 1f;
     [Tooltip("ON: the light only bleeds onto tiles that exist (floor), not onto empty space around the map. " +
@@ -204,33 +174,33 @@ public class HazardTileFx : MonoBehaviour
     [Header("Particles: the hop")]
     [Tooltip("Pixels per Unity unit of your sprites (Pixel Art Top Down uses 32). Sizes, distances and heights below are in pixels.")]
     [SerializeField, Min(1f)] private float pixelsPerUnit = 32f;
-    [Tooltip("The most sparks alive at once. A new spark is simply skipped when they are all busy.")]
-    [SerializeField, Range(4, 256)] private int maxPieces = 96;
-    [Tooltip("Size of a spark in pixels. Every spark rolls its own random size between these two.")]
-    [SerializeField] private Vector2 pieceSizePixels = new Vector2(1.5f, 3f);
-    [Tooltip("How far a spark travels sideways, in pixels (random between the two). Cut short by walls.")]
-    [SerializeField] private Vector2 hopDistancePixels = new Vector2(8f, 22f);
-    [Tooltip("How high a spark jumps at the top of its arc, in pixels (random between the two). Lowered under walls.")]
-    [SerializeField] private Vector2 hopHeightPixels = new Vector2(6f, 16f);
-    [Tooltip("When a spark starts to fade, as a fraction of its jump. 0.5 = solid for the first half, then fading out.")]
-    [SerializeField, Range(0f, 1f)] private float fadeStartsAt = 0.55f;
+    [Tooltip("The most pieces alive at once. A new hop is simply skipped when they are all busy.")]
+    [SerializeField, Range(4, 256)] private int maxPieces = 64;
+    [Tooltip("Size of a piece in pixels. Every piece rolls its own random size between these two.")]
+    [SerializeField] private Vector2 pieceSizePixels = new Vector2(2f, 3.5f);
+    [Tooltip("How far a piece travels sideways, in pixels (random between the two). Cut short by walls.")]
+    [SerializeField] private Vector2 hopDistancePixels = new Vector2(6f, 18f);
+    [Tooltip("How high a piece jumps at the top of its hop, in pixels (random between the two). Lowered under walls.")]
+    [SerializeField] private Vector2 hopHeightPixels = new Vector2(5f, 12f);
+    [Tooltip("When a piece starts to fade, as a fraction of its hop. 0.5 = solid for the first half, then fading out.")]
+    [SerializeField, Range(0f, 1f)] private float fadeStartsAt = 0.5f;
 
     [Header("Particles: ambient (by themselves, slow)")]
-    [Tooltip("Seconds between two sparks (random between the two) at Medium. Low waits twice as long, High half as long.")]
-    [SerializeField] private Vector2 ambientSecondsBetween = new Vector2(0.6f, 2f);
-    [Tooltip("How long an ambient spark's jump lasts, in seconds. Short = snappy.")]
-    [SerializeField] private Vector2 ambientHopSeconds = new Vector2(0.35f, 0.7f);
+    [Tooltip("Seconds between two hops (random between the two) for each kind of tile at Medium. Low waits twice as long, High half as long.")]
+    [SerializeField] private Vector2 ambientSecondsBetween = new Vector2(1.2f, 3.5f);
+    [Tooltip("How long an ambient hop lasts, in seconds. Long = slow and floaty.")]
+    [SerializeField] private Vector2 ambientHopSeconds = new Vector2(1f, 1.8f);
 
     [Header("Particles: steps and splash")]
-    [Tooltip("How many sparks jump out on every step, at Medium (random between the two).")]
-    [SerializeField] private Vector2Int stepPieces = new Vector2Int(3, 5);
-    [Tooltip("How many sparks the burst has when a player steps onto the tile, at Medium (random between the two).")]
-    [SerializeField] private Vector2Int splashPieces = new Vector2Int(8, 12);
-    [Tooltip("How long a step or burst spark's jump lasts, in seconds.")]
-    [SerializeField] private Vector2 walkingHopSeconds = new Vector2(0.25f, 0.5f);
+    [Tooltip("How many pieces pop out on every step, at Medium (random between the two).")]
+    [SerializeField] private Vector2Int stepPieces = new Vector2Int(2, 4);
+    [Tooltip("How many pieces the splash has when a player steps onto the tile, at Medium (random between the two).")]
+    [SerializeField] private Vector2Int splashPieces = new Vector2Int(5, 8);
+    [Tooltip("How long a step or splash hop lasts, in seconds.")]
+    [SerializeField] private Vector2 walkingHopSeconds = new Vector2(0.5f, 0.9f);
 
     [Header("Steps (sound and particles)")]
-    [Tooltip("One step is this far walked over the tile (world units). Every step plays a sound and pops sparks. Smaller = quicker steps.")]
+    [Tooltip("One step is this far walked over the tile (world units). Every step plays a sound and pops pieces. Smaller = quicker steps.")]
     [SerializeField, Min(0.05f)] private float stepDistance = 0.5f;
     [Tooltip("Steps never come closer together than this (seconds).")]
     [SerializeField, Min(0f)] private float minStepSeconds = 0.12f;
@@ -240,11 +210,11 @@ public class HazardTileFx : MonoBehaviour
     [SerializeField] private AudioMixerGroup mixerGroup;
 
     [Header("Walls and layers")]
-    [Tooltip("Tilemaps that are walls. Leave EMPTY to find them by themselves: every Tilemap with a solid (not trigger) Tilemap Collider 2D or Composite Collider 2D that has no electric tiles.")]
+    [Tooltip("Tilemaps that are walls. Leave EMPTY to find them by themselves: every Tilemap with a solid (not trigger) Tilemap Collider 2D or Composite Collider 2D that has no lava or water.")]
     [SerializeField] private Tilemap[] wallTilemaps;
     [Tooltip("Optional: walls built from prefabs or plain colliders. Colliders on these layers also block the pieces. Nothing = off.")]
     [SerializeField] private LayerMask wallMask = 0;
-    [Tooltip("Sparks keep this far from a wall (world units), so even a spark with some size never touches one.")]
+    [Tooltip("Pieces keep this far from a wall (world units), so even a piece with some size never touches one.")]
     [SerializeField, Min(0f)] private float wallPadding = 0.1f;
     [Tooltip("How many sorting orders above the highest player the effects are drawn. They are kept below any wall that is drawn in front of the players.")]
     [SerializeField, Min(1)] private int sortingOrdersAbovePlayers = 2;
@@ -252,8 +222,10 @@ public class HazardTileFx : MonoBehaviour
     [Header("Housekeeping")]
     [Tooltip("Writes one line to the Console describing what was found (tile counts, walls, layers, glow). Handy when something doesn't show up.")]
     [SerializeField] private bool logSetup = true;
-    [Tooltip("Only used when there is no FloorManager in the scene: a tile is electric when its name contains this.")]
-    [SerializeField] private string fallbackElectricName = "electric";
+    [Tooltip("Only used when there is no FloorManager in the scene: a tile is lava when its name contains this.")]
+    [SerializeField] private string fallbackLavaName = "lava";
+    [Tooltip("Only used when there is no FloorManager in the scene: a tile is water when its name contains this.")]
+    [SerializeField] private string fallbackWaterName = "water";
     [Tooltip("How often the scene's Tilemaps are checked for a change (a new floor, a changed tile), in seconds.")]
     [SerializeField, Min(0.2f)] private float rescanSeconds = 1f;
 
@@ -274,51 +246,44 @@ public class HazardTileFx : MonoBehaviour
         dirty = true;
     }
 
-    // The starting look of electric tiles: a SOFT yellow glow that turns hot white-yellow for an instant when a spark jumps, and
-    // yellow-white sparks. The glow is a pale yellow on purpose: a see-through overlay can only paint over the art, so a pale light
-    // reads as light, where a deep orange would just look like paint.
-    private static Look NewElectricLook()
+    // The starting look of each kind of tile. Water is a LIGHT cyan on purpose: a see-through overlay in the same blue as the water
+    // can't be seen on it, while a pale one lights it up.
+    private static Look NewLavaLook()
     {
         return new Look
         {
-            glowColour = new Color(1f, 0.86f, 0.3f),
-            glowHighlight = new Color(1f, 0.96f, 0.6f),
-            glowFlash = new Color(1f, 1f, 0.85f),
-            glowOpacity = 0.55f,
-            glowPulse = 0.25f,
-            glowPulseSeconds = 2.2f,
-            glowSparkBoost = 0.8f,
-            glowSparkSeconds = 0.3f,
-            glowFlicker = 0.2f,
-            fallbackColour = new Color(1f, 0.92f, 0.35f)
+            glowColour = new Color(1f, 0.4f, 0.06f),
+            glowHighlight = new Color(1f, 0.8f, 0.3f),
+            glowOpacity = 0.7f,
+            fallbackColour = new Color(1f, 0.5f, 0.1f)
         };
     }
 
-    /// <summary>Puts the glow, the sparks and how they move back to their electric starting values. Sounds and levels are not touched.
+    private static Look NewWaterLook()
+    {
+        return new Look
+        {
+            glowColour = new Color(0.35f, 0.75f, 1f),
+            glowHighlight = new Color(0.85f, 0.98f, 1f),
+            glowOpacity = 0.8f,
+            fallbackColour = new Color(0.5f, 0.8f, 1f)
+        };
+    }
+
+    /// <summary>Puts the glow colours, opacity and breathing of Lava and Water back to their starting values. Sounds and levels are not touched.
     /// Use it on a component that was added before these values changed (a scene keeps the old values): right-click the header.</summary>
-    [ContextMenu("Reset Electric Look (glow, sparks and motion)")]
+    [ContextMenu("Reset Glow Colours and Opacity (Lava and Water)")]
     public void ResetGlowLook()
     {
-        CopyLookSettings(NewElectricLook(), electric);
-
-        maxPieces = 96;
-        pieceSizePixels = new Vector2(1.5f, 3f);
-        hopDistancePixels = new Vector2(8f, 22f);
-        hopHeightPixels = new Vector2(6f, 16f);
-        fadeStartsAt = 0.55f;
-        ambientSecondsBetween = new Vector2(0.6f, 2f);
-        ambientHopSeconds = new Vector2(0.35f, 0.7f);
-        stepPieces = new Vector2Int(3, 5);
-        splashPieces = new Vector2Int(8, 12);
-        walkingHopSeconds = new Vector2(0.25f, 0.5f);
-
+        CopyGlowSettings(NewLavaLook(), lava);
+        CopyGlowSettings(NewWaterLook(), water);
         dirty = true;
 #if UNITY_EDITOR
         UnityEditor.EditorUtility.SetDirty(this);
 #endif
     }
 
-    private static void CopyLookSettings(Look source, Look target)
+    private static void CopyGlowSettings(Look source, Look target)
     {
         target.glow = source.glow;
         target.glowColour = source.glowColour;
@@ -327,17 +292,7 @@ public class HazardTileFx : MonoBehaviour
         target.glowAlways = source.glowAlways;
         target.glowPulse = source.glowPulse;
         target.glowPulseSeconds = source.glowPulseSeconds;
-        target.glowFlash = source.glowFlash;
-        target.glowSparkBoost = source.glowSparkBoost;
-        target.glowSparkSeconds = source.glowSparkSeconds;
-        target.glowFlicker = source.glowFlicker;
         target.fallbackColour = source.fallbackColour;
-        target.sparkColours = (Color[])source.sparkColours.Clone();
-        target.sparksUseTileColours = source.sparksUseTileColours;
-        target.sparkFlicker = source.sparkFlicker;
-        target.sparkJitterPixels = source.sparkJitterPixels;
-        target.sparkHaloPixels = source.sparkHaloPixels;
-        target.sparkHaloOpacity = source.sparkHaloOpacity;
     }
 
 #if UNITY_EDITOR
@@ -368,9 +323,10 @@ public class HazardTileFx : MonoBehaviour
     // ------------------------------------------------------------ state
 
     private const string GlowShaderName = "Sprites/Hazard Glow";
-    private const int Electric = 0;
+    private const int Lava = 0;
+    private const int Water = 1;
     private const int None = -1;
-    private const int KindCount = 1;
+    private const int KindCount = 2;
     private const int MaxPlayers = 4;
     private const int GlowLayers = 2;              // the main layer (0) and the highlight layer (1)
     private const int BlockTiles = 32;             // the glow is baked in blocks of 32 x 32 tiles, so empty space costs nothing
@@ -378,14 +334,10 @@ public class HazardTileFx : MonoBehaviour
     private const float TeleportDistance = 1.5f;   // moving further than this in one frame is a teleport, not a step
     private const float MinMove = 0.002f;          // smaller moves are physics jitter, not walking
     private const float WallDoubtSeconds = 0.5f;   // a "wall" a player stands in for this long is not a wall
-    private const float FlashPerSpark = 0.5f;      // how much one spark that jumps flashes the glow near it...
-    private const float MaxFlash = 1.5f;           // ...and the most the flash can pile up to when many jump at once
 
     // One baked block of light over a pool (a main layer and a highlight layer each get their own).
     private class GlowLayer
     {
-        public int blockX, blockY;   // which block of tiles this is, so a spark can flash the light of ITS block
-        public float flash;          // 0 = calm. Each spark that jumps in the block adds to it; it settles back by itself
         public int layer;
         public bool soft;
         public GameObject go;
@@ -394,7 +346,7 @@ public class HazardTileFx : MonoBehaviour
         public Sprite sprite;
     }
 
-    // All the electric tiles of ONE Tilemap, and the glow made for them.
+    // All the hazard tiles of ONE Tilemap that are one kind (lava or water), and the glow made for them.
     private class Pool
     {
         public Tilemap map;
@@ -410,17 +362,13 @@ public class HazardTileFx : MonoBehaviour
         public readonly List<GlowLayer> glow = new List<GlowLayer>();
     }
 
-    // One spark jumping out of a tile, and the small halo it carries.
+    // One piece hopping out of a tile.
     private class Hop
     {
         public Transform t;
         public SpriteRenderer sr;
-        public Transform ht;         // the halo
-        public SpriteRenderer hsr;
         public Vector2 from, to;
         public float height, life, age, size;
-        public float jitter, flicker;           // the crackle
-        public float haloSize, haloOpacity;     // 0 = no halo
         public Color colour;
         public bool active;
     }
@@ -447,7 +395,6 @@ public class HazardTileFx : MonoBehaviour
 
     private static readonly Dictionary<Sprite, RawSprite> pixelCache = new Dictionary<Sprite, RawSprite>();
     private static Sprite square;
-    private static Sprite haloSprite;
 
     // Static values survive between Play sessions when "Reload Domain" is switched off, so they are reset by hand.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -455,7 +402,6 @@ public class HazardTileFx : MonoBehaviour
     {
         pixelCache.Clear();
         square = null;
-        haloSprite = null;
     }
 
     private readonly List<Pool> pools = new List<Pool>();
@@ -484,7 +430,8 @@ public class HazardTileFx : MonoBehaviour
     private bool autoWalls;
     private string lastLog;
 
-    private string electricName = "electric";
+    private string lavaName = "lava";
+    private string waterName = "water";
     private bool dirty = true;
     private bool built;
     private long signature;
@@ -495,7 +442,7 @@ public class HazardTileFx : MonoBehaviour
     private bool wasHeld;
     private bool warnedSorting;
 
-    private int glowLayerId, glowOrder, pieceLayerId, pieceOrder, haloLayerId, haloOrder;
+    private int glowLayerId, glowOrder, pieceLayerId, pieceOrder;
 
     // ------------------------------------------------------------ lifecycle
 
@@ -574,7 +521,7 @@ public class HazardTileFx : MonoBehaviour
             RefreshVisible();
         }
 
-        UpdateGlow(dt);
+        UpdateGlow();
 
         if (!particlesEnabled && activeHops > 0) ClearHops();
 
@@ -584,7 +531,7 @@ public class HazardTileFx : MonoBehaviour
     }
 
     // True while the world should hold still. PauseManager.IsFrozen is only true for an OFFLINE pause: online, the world runs on
-    // behind the menu, so the sparks do too.
+    // behind the menu, so the lava does too.
     private static bool WorldHeld()
     {
         return PauseManager.IsFrozen || FoeController.IsPaused || MenuController.IsOpen || Time.timeScale <= 0.0001f;
@@ -671,7 +618,8 @@ public class HazardTileFx : MonoBehaviour
         allMaps = all;
 
         if (floorManager == null) floorManager = FindAnyObjectByType<FloorManager>();
-        electricName = floorManager != null ? floorManager.ElectricName : fallbackElectricName;
+        lavaName = floorManager != null ? floorManager.LavaName : fallbackLavaName;
+        waterName = floorManager != null ? floorManager.WaterName : fallbackWaterName;
 
         // The same Tilemaps FloorManager reads its hazards from. Without a FloorManager: every Tilemap.
         Tilemap[] candidates = floorManager != null ? floorManager.HazardTilemapList : all;
@@ -693,7 +641,7 @@ public class HazardTileFx : MonoBehaviour
             BakeGlow(pools[i]);
             if (pools[i].glow.Count == 0 && pools[i].cells.Count > 0)
             {
-                Debug.LogWarning("HazardTileFx: no glow could be made for the " + pools[i].cells.Count + " electric" +
+                Debug.LogWarning("HazardTileFx: no glow could be made for the " + pools[i].cells.Count + " " + (pools[i].kind == Lava ? "lava" : "water") +
                                  " tile(s) of the Tilemap '" + pools[i].map.name + "'. Almost certainly every one of them lies under a wall Tilemap (walls found: " +
                                  WallNames() + "). If that is wrong, set 'Wall Tilemaps' by hand.", this);
             }
@@ -705,7 +653,7 @@ public class HazardTileFx : MonoBehaviour
         LogSetup();
     }
 
-    // Finds every electric tile of one Tilemap.
+    // Finds every lava and water tile of one Tilemap.
     private void ScanMap(Tilemap map)
     {
         BoundsInt b = map.cellBounds;
@@ -747,7 +695,7 @@ public class HazardTileFx : MonoBehaviour
         }
     }
 
-    // Electric? Same rule as FloorManager: the name of the tile asset OR of its sprite.
+    // Lava or water? Same rule as FloorManager: the name of the tile asset OR of its sprite.
     private int KindOfTile(TileBase tile, Tilemap map, Vector3Int cell)
     {
         int kind;
@@ -771,7 +719,8 @@ public class HazardTileFx : MonoBehaviour
 
     private int KindOfName(string candidate)
     {
-        if (FloorManager.TileNameHas(candidate, electricName)) return Electric;
+        if (FloorManager.TileNameHas(candidate, lavaName)) return Lava;
+        if (FloorManager.TileNameHas(candidate, waterName)) return Water;
         return None;
     }
 
@@ -908,7 +857,7 @@ public class HazardTileFx : MonoBehaviour
                IsWallAt(p - new Vector2(0f, wallPadding));
     }
 
-    // A player is standing on an electric tile that an AUTOMATICALLY found wall says is a wall tile. Nobody can stand in a wall, so if it
+    // A player is standing on lava or water that an AUTOMATICALLY found wall says is a wall tile. Nobody can stand in a wall, so if it
     // goes on for half a second that Tilemap is not a wall (a ground layer with a collider, say) and is dropped.
     private void CheckWallDoubt(Walker w, Vector2 feet, float dt)
     {
@@ -934,7 +883,7 @@ public class HazardTileFx : MonoBehaviour
         w.doubtMap = null;
         w.doubt = 0f;
         dirty = true;   // bake the glow again, now that tile is not a wall
-        Debug.LogWarning("HazardTileFx: the Tilemap '" + claimed.name + "' has a solid collider, so it was taken for a wall, but a player is standing on an electric tile " +
+        Debug.LogWarning("HazardTileFx: the Tilemap '" + claimed.name + "' has a solid collider, so it was taken for a wall, but a player is standing on lava / water " +
                          "in it. It is not treated as a wall any more. If it should be, set the walls yourself in 'Wall Tilemaps'.", claimed);
     }
 
@@ -1009,8 +958,6 @@ public class HazardTileFx : MonoBehaviour
 
         pieceLayerId = fxLayer;
         pieceOrder = fxOrder;
-        haloLayerId = fxLayer;
-        haloOrder = (fxOrder - 1 > above) ? fxOrder - 1 : fxOrder;   // one order under the sparks themselves when there is room
 
         if (glowOverCharacters)
         {
@@ -1042,8 +989,6 @@ public class HazardTileFx : MonoBehaviour
         {
             hops[i].sr.sortingLayerID = pieceLayerId;
             hops[i].sr.sortingOrder = pieceOrder;
-            hops[i].hsr.sortingLayerID = haloLayerId;
-            hops[i].hsr.sortingOrder = haloOrder;
         }
     }
 
@@ -1096,12 +1041,6 @@ public class HazardTileFx : MonoBehaviour
         return plainMaterial;
     }
 
-    // The halo a spark carries is a little light: additive with the shader, the plain see-through overlay without it.
-    private Material HaloMaterial()
-    {
-        return shaderOk ? additiveMaterial : plainMaterial;
-    }
-
     // Which of the two layers is drawn as soft light in the chosen mode.
     private bool LayerIsSoft(int layer)
     {
@@ -1115,7 +1054,7 @@ public class HazardTileFx : MonoBehaviour
 
     // ------------------------------------------------------------ the glow: baking
 
-    // Bakes the glow of one pool, a block of 32 x 32 tiles at a time. Only blocks that have electric tiles in them, or that the light can
+    // Bakes the glow of one pool, a block of 32 x 32 tiles at a time. Only blocks that have lava / water in them, or that the light can
     // reach, get a texture, so a map with two lakes far apart doesn't pay for the space between them.
     private void BakeGlow(Pool pool)
     {
@@ -1153,7 +1092,7 @@ public class HazardTileFx : MonoBehaviour
         int gx0 = blockX * BlockTiles - pad;
         int gy0 = blockY * BlockTiles - pad;
 
-        // Tile by tile: is it electric (and not under a wall), and can light get onto it (not a wall, and floor when that is asked for)?
+        // Tile by tile: is it lava / water (and not under a wall), and can light get onto it (not a wall, and floor when that is asked for)?
         bool[] cellFoot = new bool[cw * cw];
         bool[] cellOpen = new bool[cw * cw];
         bool anyFoot = false;
@@ -1174,7 +1113,7 @@ public class HazardTileFx : MonoBehaviour
                 if (cellFoot[index]) anyFoot = true;
             }
         }
-        if (!anyFoot) return;   // no electric tile anywhere near this block
+        if (!anyFoot) return;   // no lava or water anywhere near this block
 
         // The same, in texels (k per tile).
         int tw = cw * k;
@@ -1198,7 +1137,7 @@ public class HazardTileFx : MonoBehaviour
 
         if (bleeding)
         {
-            // How far the light has to walk from the electric tiles to each texel, going around walls, never through them.
+            // How far the light has to walk from the lava / water to each texel, going around walls, never through them.
             SpreadDistance(dist, open, tw);
 
             float range = glowBleed * k;
@@ -1206,7 +1145,7 @@ public class HazardTileFx : MonoBehaviour
             {
                 if (open[i] < 0.5f || dist[i] >= range) continue;
                 float t = 1f - dist[i] / range;
-                alpha[i] = t * t * (3f - 2f * t);   // 1 on the electric tiles, easing out to 0 at the end of the bleed
+                alpha[i] = t * t * (3f - 2f * t);   // 1 on the lava / water, easing out to 0 at the end of the bleed
             }
 
             // Smooth the result. Walls count for nothing in the average, so the light stays full strength right up to a wall and stops there.
@@ -1269,7 +1208,7 @@ public class HazardTileFx : MonoBehaviour
             // The sprite is BlockTiles units wide (k texels per unit); scaling by the tile size lays it over the tiles.
             Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, rw, rw), Vector2.zero, k, 0, SpriteMeshType.FullRect);
 
-            GameObject go = new GameObject("Glow " + (layer == 0 ? "A" : "B") + " (electric) " + blockX + "," + blockY);
+            GameObject go = new GameObject("Glow " + (layer == 0 ? "A" : "B") + (pool.kind == Lava ? " (lava) " : " (water) ") + blockX + "," + blockY);
             go.transform.SetParent(root.transform, false);
             go.transform.position = new Vector3(first.x - pool.cellSize.x * 0.5f + pool.artOffset.x + glowOffset.x,
                                                 first.y - pool.cellSize.y * 0.5f + pool.artOffset.y + glowOffset.y,
@@ -1283,7 +1222,7 @@ public class HazardTileFx : MonoBehaviour
             Material material = MaterialFor(soft);
             if (material != null) sr.sharedMaterial = material;
 
-            pool.glow.Add(new GlowLayer { layer = layer, soft = soft, go = go, sr = sr, tex = tex, sprite = sprite, blockX = blockX, blockY = blockY });
+            pool.glow.Add(new GlowLayer { layer = layer, soft = soft, go = go, sr = sr, tex = tex, sprite = sprite });
         }
     }
 
@@ -1296,7 +1235,7 @@ public class HazardTileFx : MonoBehaviour
         return Mathf.Clamp01(Mathf.InverseLerp(0.25f, 0.75f, 0.65f * coarse + 0.35f * fine));
     }
 
-    // Walking distance from the electric tiles to every open texel, found by sweeping the grid back and forth. Closed texels (walls)
+    // Walking distance from the lava / water to every open texel, found by sweeping the grid back and forth. Closed texels (walls)
     // are skipped, so the distance has to go around them.
     private static void SpreadDistance(float[] dist, float[] open, int size)
     {
@@ -1394,24 +1333,19 @@ public class HazardTileFx : MonoBehaviour
 
     // ------------------------------------------------------------ the glow: every frame
 
-    // The two layers breathe out of step with each other: where one fades, the other brightens, so the light seems to drift over the floor.
-    // On top of that the glow FOLLOWS THE SPARKS: each spark that jumps adds to the "flash" of the block of light it jumped in. While a block
-    // is flashing its light is brighter and turns towards the Glow Flash colour (hot white-yellow); the flash then dies away by itself.
-    // A fast flicker runs all the time too, so the light crackles even between sparks.
-    private void UpdateGlow(float dt)
+    // The two layers breathe out of step with each other: where one fades, the other brightens, so the light seems to drift over the pool.
+    private void UpdateGlow()
     {
         float plain = shaderOk ? 1f : 0.55f;   // a plain overlay can only paint over, so it needs to be softer
-
-        Look look = electric;
-        bool on = glowEnabled && look.enabled && look.glow && look.glowOpacity > 0f && glowOpacityAll > 0f;
-        float settle = Mathf.Exp(-dt / Mathf.Max(0.05f, look.glowSparkSeconds));   // how much of a flash is left after this frame
 
         for (int i = 0; i < pools.Count; i++)
         {
             Pool pool = pools[i];
+            Look look = pool.kind == Lava ? lava : water;
+            bool on = glowEnabled && look.enabled && look.glow && look.glowOpacity > 0f && glowOpacityAll > 0f;
 
             // "Glow Always": nothing breathes. The whole glow sits at its full Opacity, the main layer at its peak and the
-            // highlight layer at a fixed middle value, so the light stays on and does not fade in and out. Sparks still flash it.
+            // highlight layer at a fixed middle value, so the light stays on and does not fade in and out.
             bool steady = look.glowAlways;
             float speed = 6.2832f / look.glowPulseSeconds;
             float envelope = steady ? 1f : 1f - look.glowPulse + look.glowPulse * (0.5f + 0.5f * Mathf.Sin(clock * speed + pool.phase));
@@ -1423,9 +1357,6 @@ public class HazardTileFx : MonoBehaviour
             {
                 GlowLayer layer = pool.glow[g];
                 if (layer.sr == null) continue;
-
-                layer.flash *= settle;
-                if (layer.flash < 0.001f) layer.flash = 0f;
 
                 layer.sr.enabled = on;
                 if (!on) continue;
@@ -1442,47 +1373,19 @@ public class HazardTileFx : MonoBehaviour
                 // An additive layer on top of a soft one is kept gentler, or the two together would be too much.
                 float gain = (soft || glowMode == GlowMode.Additive) ? 1f : 0.6f;
 
-                float flash = layer.flash;
-                float hot = Mathf.Clamp01(flash);
-
-                // Fast flicker, a little different for every block and layer. Perlin noise moved quickly through time.
-                float crackle = 1f;
-                if (look.glowFlicker > 0f)
-                {
-                    float noise = Mathf.PerlinNoise(clock * 24f + pool.phase + layer.layer * 11f, layer.blockX * 3.7f + layer.blockY * 5.3f + 0.5f);
-                    crackle = 1f - look.glowFlicker * noise;
-                }
-
                 Color c;
                 if (layer.layer == 0)
                 {
-                    c = Color.Lerp(look.glowColour, look.glowFlash, hot * 0.8f);
-                    c.a = Mathf.Clamp01(strength * (0.5f + 0.5f * mainWave) * gain * (1f + look.glowSparkBoost * flash) * crackle);
+                    c = look.glowColour;
+                    c.a = Mathf.Clamp01(strength * (0.5f + 0.5f * mainWave) * gain);
                 }
                 else
                 {
-                    // The bright highlight reacts harder: a spark makes it swell as well as brighten.
-                    c = Color.Lerp(look.glowHighlight, look.glowFlash, hot);
-                    c.a = Mathf.Clamp01(strength * 0.9f * Mathf.Clamp01(highlightWave + 0.5f * hot) * gain * (1f + look.glowSparkBoost * 1.5f * flash) * crackle);
+                    c = look.glowHighlight;
+                    c.a = Mathf.Clamp01(strength * 0.9f * highlightWave * gain);
                 }
                 layer.sr.color = c;
             }
-        }
-    }
-
-    // A spark has just jumped out at this point: the light of the block of tiles it is in flashes. UpdateGlow lets the flash die away.
-    private void FlashAt(Pool pool, Vector2 world, float amount)
-    {
-        if (pool == null || pool.map == null || pool.glow.Count == 0) return;
-
-        Vector3Int cell = pool.map.WorldToCell(world - pool.artOffset);   // the art may be drawn off its grid cell, the glow blocks are not
-        int bx = FloorDiv(cell.x, BlockTiles);
-        int by = FloorDiv(cell.y, BlockTiles);
-
-        for (int g = 0; g < pool.glow.Count; g++)
-        {
-            GlowLayer layer = pool.glow[g];
-            if (layer.blockX == bx && layer.blockY == by) layer.flash = Mathf.Min(MaxFlash, layer.flash + amount);
         }
     }
 
@@ -1516,25 +1419,27 @@ public class HazardTileFx : MonoBehaviour
     {
         if (!logSetup) return;
 
-        int tiles = 0;
+        int lavaTiles = 0;
+        int waterTiles = 0;
         int glowSprites = 0;
         string shifted = "";
         string perPool = "";
         for (int i = 0; i < pools.Count; i++)
         {
-            tiles += pools[i].cells.Count;
+            if (pools[i].kind == Lava) lavaTiles += pools[i].cells.Count;
+            else waterTiles += pools[i].cells.Count;
             glowSprites += pools[i].glow.Count;
-            perPool += (perPool.Length > 0 ? "; " : "") + "electric on '" + pools[i].map.name + "': " +
+            perPool += (perPool.Length > 0 ? "; " : "") + (pools[i].kind == Lava ? "lava" : "water") + " on '" + pools[i].map.name + "': " +
                        pools[i].cells.Count + " tile(s), " + pools[i].glow.Count + " glow layer(s)";
 
             Vector2 o = pools[i].artOffset;
             if (o != Vector2.zero) shifted += " '" + pools[i].map.name + "' by (" + o.x.ToString("0.##") + ", " + o.y.ToString("0.##") + ")";
         }
 
-        string message = "HazardTileFx: found " + tiles + " electric tile(s)" + (perPool.Length > 0 ? " [" + perPool + "]" : "") +
-                         (tiles == 0 ? " (nothing matched: check the tile names, see FloorManager's Electric Name)" : "") +
+        string message = "HazardTileFx: found " + lavaTiles + " lava and " + waterTiles + " water tile(s)" + (perPool.Length > 0 ? " [" + perPool + "]" : "") +
+                         (lavaTiles + waterTiles == 0 ? " (nothing matched: check the tile names, see FloorManager's Lava Name / Water Name)" : "") +
                          ". Walls: " + WallNames() + (autoWalls ? " (found by themselves)" : " (set by hand)") +
-                         ". Drawn on sorting layer '" + SortingLayer.IDToName(pieceLayerId) + "', glow at order " + glowOrder + ", sparks at order " + pieceOrder +
+                         ". Drawn on sorting layer '" + SortingLayer.IDToName(pieceLayerId) + "', glow at order " + glowOrder + ", pieces at order " + pieceOrder +
                          ". Glow: " + glowSprites + " baked layer(s), " +
                          (shaderOk ? glowMode.ToString() + " (shader found)" : (shaderGlow ? "plain overlay (Shader Glow is on but no glow shader was found, see 'Glow Shader')" : "plain overlay (Shader Glow is off)")) +
                          (shifted.Length > 0 ? ". Tile art is drawn off its grid cells, so the glow was shifted to match:" + shifted : "") + ".";
@@ -1621,7 +1526,7 @@ public class HazardTileFx : MonoBehaviour
         return false;
     }
 
-    // Which electric tile is under this point?
+    // Which lava / water tile is under this point? Lava wins where both are on one cell.
     private bool FindHazard(Vector2 point, out Pool pool, out Vector3Int cell)
     {
         pool = null;
@@ -1636,11 +1541,13 @@ public class HazardTileFx : MonoBehaviour
             c.z = 0;
             if (!p.set.Contains(c)) continue;
 
-            pool = p;
-            cell = c;
-            return true;
+            if (pool == null || p.kind == Lava)
+            {
+                pool = p;
+                cell = c;
+            }
         }
-        return false;
+        return pool != null;
     }
 
     // ------------------------------------------------------------ the players
@@ -1685,7 +1592,7 @@ public class HazardTileFx : MonoBehaviour
             Pool pool;
             Vector3Int cell;
             int kind = FindHazard(feet, out pool, out cell) ? pool.kind : None;
-            if (kind != None && !electric.enabled) kind = None;
+            if (kind != None && !(kind == Lava ? lava : water).enabled) kind = None;
 
             if (kind != w.kind)
             {
@@ -1715,18 +1622,18 @@ public class HazardTileFx : MonoBehaviour
         }
     }
 
-    // One step on an electric tile: a zap sound and a few sparks.
+    // One step on lava or water: a sound and a few pieces.
     private void Step(Pool pool, Vector3Int cell, Vector2 feet)
     {
-        Look look = electric;
+        Look look = pool.kind == Lava ? lava : water;
         PlaySound(look, ClipsFor(look, false), feet);
         EmitPieces(pool, cell, feet, RollInt(stepPieces), Multiplier(look.walkingLevel));
     }
 
-    // A player has just stepped onto an electric tile: a bigger burst of sparks.
+    // A player has just stepped onto lava or water.
     private void Splash(Pool pool, Vector3Int cell, Vector2 feet)
     {
-        Look look = electric;
+        Look look = pool.kind == Lava ? lava : water;
         PlaySound(look, ClipsFor(look, true), feet);
         EmitPieces(pool, cell, feet, RollInt(splashPieces), Multiplier(look.walkingLevel));
     }
@@ -1753,7 +1660,7 @@ public class HazardTileFx : MonoBehaviour
             Vector2 ignored;
             Color colour;
             SampleTile(pool, cell, out ignored, out colour);   // only the colour: the piece starts at the player's feet
-            SpawnHop(pool, start, colour, RollFloat(walkingHopSeconds));
+            SpawnHop(start, colour, RollFloat(walkingHopSeconds));
         }
     }
 
@@ -1766,7 +1673,7 @@ public class HazardTileFx : MonoBehaviour
             ambientTimer[kind] -= dt;
             if (ambientTimer[kind] > 0f) continue;
 
-            Look look = electric;
+            Look look = kind == Lava ? lava : water;
             float level = Multiplier(look.ambientLevel);
             if (!look.enabled || level <= 0f)
             {
@@ -1783,18 +1690,17 @@ public class HazardTileFx : MonoBehaviour
             Vector2 start;
             Color colour;
             SampleTile(pool, cell, out start, out colour);
-            SpawnHop(pool, start, colour, RollFloat(ambientHopSeconds));
+            SpawnHop(start, colour, RollFloat(ambientHopSeconds));
         }
     }
 
-    // ------------------------------------------------------------ the sparks
+    // ------------------------------------------------------------ the pieces
 
-    // Picks a random solid pixel of the tile's sprite and returns its colour and where on the tile it is. The spark starts from that
-    // spot; it only takes that colour when "Sparks Use Tile Colours" is on. Always gives a usable answer: the tile's middle and the
-    // fallback colour if the pixels can't be read.
+    // Picks a random solid pixel of the tile's sprite and returns its colour and where on the tile it is. This is the "one sprite
+    // taken as a colour". Always gives a usable answer: the tile's middle and the fallback colour if the pixels can't be read.
     private bool SampleTile(Pool pool, Vector3Int cell, out Vector2 world, out Color colour)
     {
-        Look look = electric;
+        Look look = pool.kind == Lava ? lava : water;
         Vector3 centre = pool.map.GetCellCenterWorld(cell);
         Vector2 artCentre = new Vector2(centre.x + pool.artOffset.x, centre.y + pool.artOffset.y);
         world = artCentre;
@@ -1829,23 +1735,10 @@ public class HazardTileFx : MonoBehaviour
         EnsureRoot();
 
         Sprite sq = Square();
-        Sprite blob = HaloSprite();
-        Material haloMaterial = HaloMaterial();
         hops = new Hop[Mathf.Clamp(maxPieces, 4, 256)];
         for (int i = 0; i < hops.Length; i++)
         {
-            // The halo first, so it is the older object and the spark itself is drawn over it.
-            GameObject haloGo = new GameObject("halo");
-            haloGo.transform.SetParent(root.transform, false);
-
-            SpriteRenderer haloRenderer = haloGo.AddComponent<SpriteRenderer>();
-            haloRenderer.sprite = blob;
-            if (haloMaterial != null) haloRenderer.sharedMaterial = haloMaterial;
-            haloRenderer.sortingLayerID = haloLayerId;
-            haloRenderer.sortingOrder = haloOrder;
-            haloRenderer.enabled = false;
-
-            GameObject go = new GameObject("spark");
+            GameObject go = new GameObject("piece");
             go.transform.SetParent(root.transform, false);
 
             SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
@@ -1854,21 +1747,11 @@ public class HazardTileFx : MonoBehaviour
             sr.sortingOrder = pieceOrder;
             sr.enabled = false;
 
-            hops[i] = new Hop { t = go.transform, sr = sr, ht = haloGo.transform, hsr = haloRenderer };
+            hops[i] = new Hop { t = go.transform, sr = sr };
         }
     }
 
-    // The colour of one spark: one of Spark Colours at random, or the colour of the tile pixel it started from.
-    private static Color PickSparkColour(Look look, Color tileColour)
-    {
-        if (look.sparksUseTileColours || look.sparkColours == null || look.sparkColours.Length == 0) return tileColour;
-
-        Color c = look.sparkColours[Random.Range(0, look.sparkColours.Length)];
-        c.a = 1f;
-        return c;
-    }
-
-    private void SpawnHop(Pool pool, Vector2 start, Color tileColour, float seconds)
+    private void SpawnHop(Vector2 start, Color colour, float seconds)
     {
         if (IsWallAt(start)) return;   // never start inside a wall
 
@@ -1883,7 +1766,7 @@ public class HazardTileFx : MonoBehaviour
                 break;
             }
         }
-        if (hop == null) return;   // every spark is busy
+        if (hop == null) return;   // every piece is busy
 
         float distance = RollFloat(hopDistancePixels) / pixelsPerUnit;
         float height = RollFloat(hopHeightPixels) / pixelsPerUnit;
@@ -1905,15 +1788,6 @@ public class HazardTileFx : MonoBehaviour
             if (reachedDistance >= distance * 0.99f) break;
         }
 
-        Look look = electric;
-        Color colour = PickSparkColour(look, tileColour);
-
-        // The crackle: a spark jitters a little off its arc, but never by more than the wall padding, so it can't flick into a wall.
-        float jitter = look.sparkJitterPixels / pixelsPerUnit;
-        if (wallPadding > 0f) jitter = Mathf.Min(jitter, wallPadding * 0.9f);
-
-        bool haloOn = glowEnabled && look.glow && look.sparkHaloPixels > 0f && look.sparkHaloOpacity > 0f;
-
         hop.from = start;
         hop.to = end;
         hop.height = FitHeight(start, end, height);
@@ -1921,10 +1795,6 @@ public class HazardTileFx : MonoBehaviour
         hop.age = 0f;
         hop.size = Mathf.Max(0.5f, RollFloat(pieceSizePixels)) / pixelsPerUnit;
         hop.colour = colour;
-        hop.jitter = jitter;
-        hop.flicker = look.sparkFlicker;
-        hop.haloSize = haloOn ? look.sparkHaloPixels / pixelsPerUnit : 0f;
-        hop.haloOpacity = haloOn ? look.sparkHaloOpacity * glowOpacityAll : 0f;
         hop.active = true;
         activeHops++;
 
@@ -1936,23 +1806,6 @@ public class HazardTileFx : MonoBehaviour
         c.a = 0f;
         hop.sr.color = c;
         hop.sr.enabled = true;
-
-        if (hop.haloSize > 0f && hop.haloOpacity > 0f)
-        {
-            hop.ht.position = new Vector3(start.x, start.y, 0f);
-            hop.ht.localScale = new Vector3(hop.haloSize, hop.haloSize, 1f);
-            hop.hsr.sortingLayerID = haloLayerId;
-            hop.hsr.sortingOrder = haloOrder;
-            hop.hsr.color = c;
-            hop.hsr.enabled = true;
-        }
-        else
-        {
-            hop.hsr.enabled = false;
-        }
-
-        // The glow near the spark flashes the moment it jumps.
-        FlashAt(pool, start, FlashPerSpark);
     }
 
     // The furthest point along a direction (up to "distance") that is still clear of walls.
@@ -1998,8 +1851,6 @@ public class HazardTileFx : MonoBehaviour
     {
         if (hops == null || activeHops == 0) return;
 
-        float plain = shaderOk ? 1f : 0.55f;   // a plain overlay can only paint over, so the halos are made softer
-
         for (int i = 0; i < hops.Length; i++)
         {
             Hop h = hops[i];
@@ -2011,43 +1862,23 @@ public class HazardTileFx : MonoBehaviour
             {
                 h.active = false;
                 h.sr.enabled = false;
-                h.hsr.enabled = false;
                 activeHops--;
                 continue;
             }
 
-            // Sideways at an even pace, up and down in an arc: a jump. A spark also crackles: it is nudged off that path a little every frame.
+            // Sideways at an even pace, up and down in an arc: a hop.
             Vector2 pos = Vector2.Lerp(h.from, h.to, t);
             pos.y += h.height * 4f * t * (1f - t);
-            if (h.jitter > 0f) pos += new Vector2(Random.Range(-h.jitter, h.jitter), Random.Range(-h.jitter, h.jitter));
             h.t.position = new Vector3(pos.x, pos.y, 0f);
 
             float size = h.size * Mathf.Lerp(1f, 0.6f, t);
             h.t.localScale = new Vector3(size, size, 1f);
 
-            // Flicker: now and then a frame dims.
-            float flick = (h.flicker > 0f && Random.value < 0.4f) ? 1f - h.flicker * Random.value : 1f;
-
             float appear = Mathf.Clamp01(t / 0.12f);
             float fade = fadeStartsAt >= 1f ? 1f : 1f - Mathf.Clamp01((t - fadeStartsAt) / (1f - fadeStartsAt));
-            float alpha = appear * fade * flick;
-
-            // White-hot as it jumps out, settling to its own colour in the first third of the jump.
-            Color c = Color.Lerp(Color.white, h.colour, Mathf.Clamp01(t * 3f));
-            c.a = alpha;
+            Color c = h.colour;
+            c.a = appear * fade;
             h.sr.color = c;
-
-            if (h.hsr.enabled)
-            {
-                // The halo travels with the spark, shrinks as it dies, and shares its flicker, so the little light changes with the spark.
-                float haloScale = h.haloSize * Mathf.Lerp(1f, 0.55f, t);
-                h.ht.position = new Vector3(pos.x, pos.y, 0f);
-                h.ht.localScale = new Vector3(haloScale, haloScale, 1f);
-
-                Color hc = h.colour;
-                hc.a = Mathf.Clamp01(h.haloOpacity * alpha * plain);
-                h.hsr.color = hc;
-            }
         }
     }
 
@@ -2058,7 +1889,6 @@ public class HazardTileFx : MonoBehaviour
         {
             hops[i].active = false;
             hops[i].sr.enabled = false;
-            hops[i].hsr.enabled = false;
         }
         activeHops = 0;
     }
@@ -2184,34 +2014,6 @@ public class HazardTileFx : MonoBehaviour
         tex.Apply();
         square = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
         return square;
-    }
-
-    // A soft round blob, white and fading out towards its edge, one world unit wide. Each spark's halo scales and tints it.
-    private static Sprite HaloSprite()
-    {
-        if (haloSprite != null) return haloSprite;
-
-        const int size = 32;
-        Color32[] pixels = new Color32[size * size];
-        float half = (size - 1) * 0.5f;
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                float d = Mathf.Sqrt((x - half) * (x - half) + (y - half) * (y - half)) / half;   // 0 in the middle, 1 at the edge
-                float a = Mathf.Clamp01(1f - d);
-                a = a * a * (3f - 2f * a);   // a smooth fall-off, no hard rim
-                pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
-            }
-        }
-
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        tex.SetPixels32(pixels);
-        tex.Apply();
-        haloSprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size);
-        return haloSprite;
     }
 
     // ------------------------------------------------------------ small helpers
