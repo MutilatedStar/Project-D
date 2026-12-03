@@ -3,15 +3,19 @@ using System.Collections.Generic;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Tilemaps;
 using Ilumisoft.HealthSystem;
 
 /// <summary>
 /// ONE POLARITY SHIFT ROOM. Put it on the same object as that room's StageDefinition (the Polarity Shift > Build Rooms tool does this for all five).
 /// The stage system stays in charge of the room list, the stage-select cards, the spawn point and the saved ranks; this adds what a room needs to PLAY:
 ///
-///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): backdrop, floor, walls
-///             (merged into one smooth composite collider so crates never snag on tile seams), bevelled corners, crates, plates, the barrier door, core, hatch,
-///             charger, electric floor and arrow traps. The other rooms stay empty.
+///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): crates, plates, the barrier door,
+///             core, hatch, charger, electric floor, arrow traps and the bevelled wall corners, drawn with the Tile Palette sprites (PolarityTileSet).
+///             The FLOOR AND WALLS are painted Tilemaps in the scene (a "Grid" child of the room object, with "Floor" and "Walls" tilemaps, made from the Tile Palette).
+///             At start the walls are merged into one smooth composite collider so crates never snag on tile seams.
+///             If a room has no painted Grid, it draws its own floor and walls from the same map instead, so it still works.
+///             The other rooms stay empty.
 ///   WIRE      It gives the robot the magnetic pulse and the battery drain (HealthDrain), opens the HUD, and switches the old chasing-foe spawner OFF
 ///             (Polarity Shift has no chasing enemies; hazards are fixed).
 ///   RESTART   Backspace, or Retry on the Lights Out screen: the whole room is destroyed and rebuilt from the map, so crates are home, the plate and door are reset,
@@ -53,6 +57,7 @@ public class PolarityRoom : MonoBehaviour
     private HealthDrain drain;
     private string[] rows;
     private int gridW, gridH;
+    private Transform paintedGrid;   // the room's painted Tilemaps ("Grid" child), if the scene has them
     private bool wasLightsOut;
     private bool dangerShown;
     private int scoreAtStart;
@@ -311,6 +316,10 @@ public class PolarityRoom : MonoBehaviour
         gridW = 0;
         for (int i = 0; i < rows.Length; i++) gridW = Mathf.Max(gridW, rows[i].Length);
 
+        paintedGrid = transform.Find("Grid");
+        PreparePaintedGrid();
+        bool painted = paintedGrid != null;
+
         contents = new GameObject("Room Contents");
         contents.transform.SetParent(transform, false);
         Transform root = contents.transform;
@@ -341,16 +350,19 @@ public class PolarityRoom : MonoBehaviour
 
                 if (c == ' ') continue;
 
+                bool bevel = c >= '1' && c <= '4';
+
                 if (IsSolidChar(c))
                 {
                     if (!Exposed(x, y)) continue;
-                    BuildWall(wallRoot.transform, c, x, y, pos);
-                    if (c >= '1' && c <= '4') BuildFloor(root, x, y, pos);
+                    // painted rooms: the Walls tilemap already draws and collides every wall tile, so only the bevelled corners (which no tile can be) are built here
+                    if (!painted || bevel) BuildWall(wallRoot.transform, c, x, y, pos);
+                    if (bevel && !painted) BuildFloor(root, x, y, pos);
                     if (c == '>' || c == '<' || c == '^' || c == 'v') BuildArrowTrap(root, c, pos);
                     continue;
                 }
 
-                if (c != 'E' && c != 'e') BuildFloor(root, x, y, pos);
+                if (c != 'E' && c != 'e' && !painted) BuildFloor(root, x, y, pos);
 
                 switch (c)
                 {
@@ -392,10 +404,51 @@ public class PolarityRoom : MonoBehaviour
         return Spawn<PressurePlate>(root, "Pressure Plate", pos);
     }
 
+    // Palette floor: mostly the plain dark panel, with the two shaded panels now and then (the same pick the painted Floor tilemap uses).
+    private static Sprite FloorSprite(PolarityTileSet t, int x, int y)
+    {
+        int h = (x * 7 + y * 13) & 7;
+        if (h == 0 && t.floorB != null) return t.floorB;
+        if (h == 1 && t.floorC != null) return t.floorC;
+        return t.floorA;
+    }
+
     private void BuildFloor(Transform root, int x, int y, Vector2 pos)
     {
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.floorA != null)
+        {
+            PolarityArt.Make(root, "Floor", FloorSprite(t, x, y), Color.white, PolarityArt.OrderFloor, pos, Vector2.one);
+            return;
+        }
         Color c = ((x + y) & 1) == 0 ? PolarityColors.FloorA : PolarityColors.FloorB;
         PolarityArt.Make(root, "Floor", PolarityArt.Square, c, PolarityArt.OrderFloor, pos, new Vector2(0.98f, 0.98f));
+    }
+
+    // The room's painted Tilemaps: take the sprite material from the Floor tilemap (so room objects are lit like it), and merge the Walls tilemap's
+    // colliders into one composite so a crate sliding along a wall never catches on a seam between two tiles.
+    private void PreparePaintedGrid()
+    {
+        if (paintedGrid == null) return;
+
+        Transform floor = paintedGrid.Find("Floor");
+        if (floor != null)
+        {
+            TilemapRenderer fr = floor.GetComponent<TilemapRenderer>();
+            if (fr != null && fr.sharedMaterial != null) PolarityArt.SharedMaterial = fr.sharedMaterial;
+        }
+
+        Transform walls = paintedGrid.Find("Walls");
+        if (walls == null) return;
+        TilemapCollider2D tc = walls.GetComponent<TilemapCollider2D>();
+        if (tc == null || walls.GetComponent<CompositeCollider2D>() != null) return;
+
+        Rigidbody2D body = walls.GetComponent<Rigidbody2D>();
+        if (body == null) body = walls.gameObject.AddComponent<Rigidbody2D>();
+        body.bodyType = RigidbodyType2D.Static;
+        PolarityPhysics.UseInComposite(tc);
+        CompositeCollider2D composite = walls.gameObject.AddComponent<CompositeCollider2D>();
+        composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
     }
 
     private void BuildWall(Transform wallRoot, char c, int x, int y, Vector2 pos)
@@ -404,19 +457,42 @@ public class PolarityRoom : MonoBehaviour
         tile.transform.SetParent(wallRoot, false);
         tile.transform.position = new Vector3(pos.x, pos.y, 0f);
 
+        PolarityTileSet t = PolarityArt.Tiles;
+        bool palette = t != null && t.wallA != null;
+
         if (c >= '1' && c <= '4')
         {
             int corner = c - '1';   // 0 = top-left solid ... 3 = bottom-right solid
             PolygonCollider2D poly = tile.AddComponent<PolygonCollider2D>();
             poly.points = PolarityArt.TrianglePoints(corner);
             PolarityPhysics.UseInComposite(poly);
-            PolarityArt.Make(tile.transform, "Bevel", PolarityArt.Triangle(corner), PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
+
+            if (palette)
+            {
+                // the wall tile's own art, shown only inside the triangle by a sprite mask, so a bevel looks like the walls around it
+                SpriteRenderer art = PolarityArt.Make(tile.transform, "Bevel", t.wallA, Color.white, PolarityArt.OrderWall + 1, pos, Vector2.one);
+                art.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                GameObject maskObject = new GameObject("Bevel Mask");
+                maskObject.transform.SetParent(tile.transform, false);
+                maskObject.transform.position = new Vector3(pos.x, pos.y, 0f);
+                SpriteMask mask = maskObject.AddComponent<SpriteMask>();
+                mask.sprite = PolarityArt.Triangle(corner);
+            }
+            else PolarityArt.Make(tile.transform, "Bevel", PolarityArt.Triangle(corner), PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
             return;
         }
 
         BoxCollider2D box = tile.AddComponent<BoxCollider2D>();
         box.size = Vector2.one;
         PolarityPhysics.UseInComposite(box);
+
+        if (palette)
+        {
+            bool lit = !IsSolidChar(At(x, y - 1)) && t.wallEdge != null;   // the wall whose top edge faces the room gets the lit-edge tile
+            Sprite face = lit ? t.wallEdge : (((x * 5 + y * 3) & 3) == 0 && t.wallB != null ? t.wallB : t.wallA);
+            PolarityArt.Make(tile.transform, "Wall", face, Color.white, PolarityArt.OrderWall, pos, Vector2.one);
+            return;
+        }
 
         PolarityArt.Make(tile.transform, "Wall Face", PolarityArt.Square, PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
         if (!IsSolidChar(At(x, y - 1)))
@@ -428,7 +504,7 @@ public class PolarityRoom : MonoBehaviour
     private void BuildArrowTrap(Transform root, char c, Vector2 pos)
     {
         Vector2 dir = c == '>' ? Vector2.right : c == '<' ? Vector2.left : c == '^' ? Vector2.up : Vector2.down;
-        Spawn<ArrowTrap>(root, "Arrow Trap", pos).Aim(dir);
+        Spawn<ArrowTrap>(root, "Arrow Trap", pos).Setup(dir);
     }
 
     private void BuildCrate(Transform root, Vector2 pos)
@@ -440,10 +516,19 @@ public class PolarityRoom : MonoBehaviour
         BoxCollider2D box = crate.AddComponent<BoxCollider2D>();
         box.size = new Vector2(0.9f, 0.9f);
 
-        PolarityArt.Make(crate.transform, "Crate Body", PolarityArt.Square, PolarityColors.CrateDark, PolarityArt.OrderCrate, pos, new Vector2(0.9f, 0.9f));
-        PolarityArt.Make(crate.transform, "Crate Plate", PolarityArt.Square, PolarityColors.Crate, PolarityArt.OrderCrate + 1, pos, new Vector2(0.7f, 0.7f));
-        PolarityArt.Make(crate.transform, "Pole A", PolarityArt.Square, PolarityColors.Attract, PolarityArt.OrderCrate + 2, pos + new Vector2(-0.24f, 0f), new Vector2(0.1f, 0.4f));
-        PolarityArt.Make(crate.transform, "Pole B", PolarityArt.Square, PolarityColors.Repel, PolarityArt.OrderCrate + 2, pos + new Vector2(0.24f, 0f), new Vector2(0.1f, 0.4f));
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.crate != null)
+        {
+            // the palette's metal crate (the glow overlay below shows cyan / orange while the pulse is moving it)
+            PolarityArt.Make(crate.transform, "Crate", t.crate, Color.white, PolarityArt.OrderCrate, pos, new Vector2(0.96f, 0.96f));
+        }
+        else
+        {
+            PolarityArt.Make(crate.transform, "Crate Body", PolarityArt.Square, PolarityColors.CrateDark, PolarityArt.OrderCrate, pos, new Vector2(0.9f, 0.9f));
+            PolarityArt.Make(crate.transform, "Crate Plate", PolarityArt.Square, PolarityColors.Crate, PolarityArt.OrderCrate + 1, pos, new Vector2(0.7f, 0.7f));
+            PolarityArt.Make(crate.transform, "Pole A", PolarityArt.Square, PolarityColors.Attract, PolarityArt.OrderCrate + 2, pos + new Vector2(-0.24f, 0f), new Vector2(0.1f, 0.4f));
+            PolarityArt.Make(crate.transform, "Pole B", PolarityArt.Square, PolarityColors.Repel, PolarityArt.OrderCrate + 2, pos + new Vector2(0.24f, 0f), new Vector2(0.1f, 0.4f));
+        }
         PolarityArt.Make(crate.transform, "Glow", PolarityArt.Square, new Color(1f, 1f, 1f, 0f), PolarityArt.OrderCrate + 3, pos, new Vector2(0.96f, 0.96f));
 
         crate.AddComponent<MagneticCrate>();   // adds the Rigidbody2D and sets the physics up

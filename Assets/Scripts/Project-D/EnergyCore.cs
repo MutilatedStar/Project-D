@@ -22,7 +22,9 @@ public class EnergyCore : MonoBehaviour
     {
         home = transform.position;
         halo = PolarityArt.Make(transform, "Core Halo", PolarityArt.Circle, new Color(PolarityColors.Core.r, PolarityColors.Core.g, PolarityColors.Core.b, 0.35f), PolarityArt.OrderItem, home, new Vector2(0.95f, 0.95f));
-        body = PolarityArt.Make(transform, "Core", PolarityArt.Circle, PolarityColors.Core, PolarityArt.OrderItem + 1, home, new Vector2(0.45f, 0.45f));
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.core != null) body = PolarityArt.Make(transform, "Core", t.core, Color.white, PolarityArt.OrderItem + 1, home, new Vector2(0.7f, 0.7f));
+        else body = PolarityArt.Make(transform, "Core", PolarityArt.Circle, PolarityColors.Core, PolarityArt.OrderItem + 1, home, new Vector2(0.45f, 0.45f));
     }
 
     private void Update()

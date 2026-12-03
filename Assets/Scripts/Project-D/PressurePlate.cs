@@ -15,14 +15,24 @@ public class PressurePlate : MonoBehaviour
     public bool IsPressed { get; private set; }
     public event Action<PressurePlate> Changed;
 
-    private SpriteRenderer lamp;
+    private SpriteRenderer lamp, pad;
     private float glow;
 
     private void Awake()
     {
         Vector2 p = transform.position;
-        PolarityArt.Make(transform, "Plate Base", PolarityArt.Square, new Color(0.20f, 0.24f, 0.31f, 1f), PolarityArt.OrderPlate, p, new Vector2(0.86f, 0.86f));
-        lamp = PolarityArt.Make(transform, "Plate Lamp", PolarityArt.Square, new Color(0.30f, 0.45f, 0.55f, 1f), PolarityArt.OrderPlate + 1, p, new Vector2(0.62f, 0.62f));
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.plate != null)
+        {
+            // the palette's round pad, with a small lamp that goes green when a crate is on it
+            pad = PolarityArt.Make(transform, "Plate Pad", t.plate, Color.white, PolarityArt.OrderPlate, p, new Vector2(0.92f, 0.92f));
+            lamp = PolarityArt.Make(transform, "Plate Lamp", PolarityArt.Circle, new Color(0.30f, 0.45f, 0.55f, 1f), PolarityArt.OrderPlate + 1, p, new Vector2(0.26f, 0.26f));
+        }
+        else
+        {
+            PolarityArt.Make(transform, "Plate Base", PolarityArt.Square, new Color(0.20f, 0.24f, 0.31f, 1f), PolarityArt.OrderPlate, p, new Vector2(0.86f, 0.86f));
+            lamp = PolarityArt.Make(transform, "Plate Lamp", PolarityArt.Square, new Color(0.30f, 0.45f, 0.55f, 1f), PolarityArt.OrderPlate + 1, p, new Vector2(0.62f, 0.62f));
+        }
     }
 
     private void FixedUpdate()
@@ -46,5 +56,6 @@ public class PressurePlate : MonoBehaviour
     {
         glow = Mathf.MoveTowards(glow, IsPressed ? 1f : 0f, Time.deltaTime * 6f);
         if (lamp != null) lamp.color = Color.Lerp(new Color(0.30f, 0.45f, 0.55f, 1f), PolarityColors.Good, glow);
+        if (pad != null) pad.color = Color.Lerp(Color.white, new Color(0.75f, 1f, 0.85f, 1f), glow);
     }
 }

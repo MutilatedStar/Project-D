@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Tilemaps;
 
 /// <summary>
 /// Polarity Shift > Build Rooms In Open Scene
@@ -18,6 +19,9 @@ using UnityEngine.SceneManagement;
 ///   5. saves the scene, which rebuilds the Stage Catalog the menus read.
 /// It is safe to run again: it finds the rooms it already made and only fixes them. The rooms' contents (walls, crates, plates...) are NOT stored in the scene: each
 /// room builds itself from its map in PolarityRoomLibrary when the game starts, so editing a map never needs this tool again.
+///
+/// Polarity Shift > Repaint Room Tilemaps repaints every room's floor and walls (the "Grid" child of each room object) from its map in PolarityRoomLibrary, using the
+/// Tile assets in Tile Palette/Project D/Polarity Shift. Run it after you edit a map, or to put the painted tilemaps back. (Scene Tilemap edits made by hand are replaced.)
 ///
 /// Polarity Shift > Check Open Scene reports missing scripts and anything the five rooms need that is not there.
 /// </summary>
@@ -194,6 +198,135 @@ public static class PolarityRoomBuilder
         return added;
     }
 
+
+    // ------------------------------------------------------------ painting the rooms' floor and walls from their maps
+
+    private const string TileFolder = "Assets/Tile Palette/Project D/Polarity Shift/";
+    private static readonly System.Collections.Generic.HashSet<char> SolidChars = new System.Collections.Generic.HashSet<char>("#><^v1234".ToCharArray());
+
+    [MenuItem("Polarity Shift/Repaint Room Tilemaps")]
+    public static void RepaintTilemaps()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        TileBase floorA = Load("PS_Floor_A"), floorB = Load("PS_Floor_B"), floorC = Load("PS_Floor_C");
+        TileBase wallA = Load("PS_Wall_A"), wallB = Load("PS_Wall_B"), wallEdge = Load("PS_Wall_Edge");
+        if (floorA == null || wallA == null || wallEdge == null)
+        {
+            EditorUtility.DisplayDialog("Polarity Shift", "The Tile assets were not found in " + TileFolder + " (PS_Floor_A, PS_Wall_A, PS_Wall_Edge ...).", "OK");
+            return;
+        }
+
+        // the dungeon's own tilemap material, so the rooms are lit the same way
+        Material material = null;
+        TilemapRenderer[] renderers = Resources.FindObjectsOfTypeAll<TilemapRenderer>();
+        for (int i = 0; i < renderers.Length && material == null; i++)
+        {
+            if (renderers[i] != null && renderers[i].gameObject.scene == scene && renderers[i].GetComponentInParent<PolarityRoom>() == null) material = renderers[i].sharedMaterial;
+        }
+
+        PolarityRoom[] rooms = Resources.FindObjectsOfTypeAll<PolarityRoom>();
+        int painted = 0;
+        for (int r = 0; r < rooms.Length; r++)
+        {
+            PolarityRoom room = rooms[r];
+            if (room == null || room.gameObject.scene != scene) continue;
+
+            SerializedObject so = new SerializedObject(room);
+            PolarityRoomLayout layout = PolarityRoomLibrary.Get(so.FindProperty("roomNumber").intValue);
+            string[] rows = layout.Rows;
+            int h = rows.Length, w = 0;
+            for (int i = 0; i < h; i++) w = Mathf.Max(w, rows[i].Length);
+
+            Transform grid = room.transform.Find("Grid");
+            if (grid == null)
+            {
+                GameObject g = new GameObject("Grid");
+                Undo.RegisterCreatedObjectUndo(g, "Create Grid");
+                g.transform.SetParent(room.transform, false);
+                grid = g.transform;
+            }
+            grid.localPosition = Vector3.zero;
+            grid.localScale = new Vector3(6.25f, 6.25f, 6.25f);   // 0.16-unit cells x 6.25 = one world unit per map tile
+            Grid gridComponent = grid.GetComponent<Grid>();
+            if (gridComponent == null) gridComponent = Undo.AddComponent<Grid>(grid.gameObject);
+            gridComponent.cellSize = new Vector3(0.16f, 0.16f, 0.16f);
+
+            Tilemap floor = EnsureTilemap(grid, "Floor", -1869315837, -60, false, material);
+            Tilemap walls = EnsureTilemap(grid, "Walls", 714069359, 0, true, material);
+            floor.ClearAllTiles();
+            walls.ClearAllTiles();
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    char c = At(rows, x, y);
+                    Vector3Int cell = new Vector3Int(x, -y - 1, 0);
+                    if (c == '#' || c == '>' || c == '<' || c == '^' || c == 'v')
+                    {
+                        if (!Exposed(rows, x, y)) continue;
+                        bool lit = !SolidChars.Contains(At(rows, x, y - 1));
+                        walls.SetTile(cell, lit ? wallEdge : (((x * 5 + y * 3) & 3) == 0 && wallB != null ? wallB : wallA));
+                        continue;
+                    }
+                    int hash = (x * 7 + y * 13) & 7;
+                    floor.SetTile(cell, hash == 0 && floorB != null ? floorB : hash == 1 && floorC != null ? floorC : floorA);
+                }
+            }
+            floor.CompressBounds();
+            walls.CompressBounds();
+            EditorUtility.SetDirty(floor);
+            EditorUtility.SetDirty(walls);
+            painted++;
+        }
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorUtility.DisplayDialog("Polarity Shift", painted + " room(s) repainted from their maps. Save the scene (Ctrl+S) to keep it.", "OK");
+    }
+
+    private static TileBase Load(string name)
+    {
+        return AssetDatabase.LoadAssetAtPath<TileBase>(TileFolder + name + ".asset");
+    }
+
+    private static Tilemap EnsureTilemap(Transform grid, string name, int layerId, int order, bool collider, Material material)
+    {
+        Transform t = grid.Find(name);
+        if (t == null)
+        {
+            GameObject go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Create " + name);
+            go.transform.SetParent(grid, false);
+            t = go.transform;
+        }
+        Tilemap tilemap = t.GetComponent<Tilemap>();
+        if (tilemap == null) tilemap = Undo.AddComponent<Tilemap>(t.gameObject);
+        TilemapRenderer renderer = t.GetComponent<TilemapRenderer>();
+        if (renderer == null) renderer = Undo.AddComponent<TilemapRenderer>(t.gameObject);
+        renderer.sortingLayerID = layerId;
+        renderer.sortingOrder = order;
+        if (material != null) renderer.sharedMaterial = material;
+        if (collider && t.GetComponent<TilemapCollider2D>() == null) Undo.AddComponent<TilemapCollider2D>(t.gameObject);
+        return tilemap;
+    }
+
+    private static char At(string[] rows, int x, int y)
+    {
+        if (y < 0 || y >= rows.Length || x < 0) return '#';
+        return x < rows[y].Length ? rows[y][x] : '#';
+    }
+
+    private static bool Exposed(string[] rows, int x, int y)
+    {
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                if (!SolidChars.Contains(At(rows, x + dx, y + dy))) return true;
+            }
+        return false;
+    }
+
     // ------------------------------------------------------------ the checker
 
     [MenuItem("Polarity Shift/Check Open Scene")]
@@ -233,6 +366,7 @@ public static class PolarityRoomBuilder
             if (d == null) { problems++; report.Append("Room ").Append(n).Append(" (").Append(layout.Name).Append(") is not in this scene.\n"); continue; }
             if (d.GetComponent<PolarityRoom>() == null) { problems++; report.Append("Room ").Append(n).Append(" has no Polarity Room component.\n"); }
             if (d.player1Spawn == null) { problems++; report.Append("Room ").Append(n).Append(" has no P1 Spawn.\n"); }
+            if (d.transform.Find("Grid/Floor") == null || d.transform.Find("Grid/Walls") == null) { problems++; report.Append("Room ").Append(n).Append(" has no painted Floor / Walls tilemaps (run Polarity Shift > Repaint Room Tilemaps; it still plays, drawing its own).\n"); }
             if (d.mode != StageMode.Puzzle) { problems++; report.Append("Room ").Append(n).Append(" is not set to Puzzle.\n"); }
         }
 
@@ -246,6 +380,7 @@ public static class PolarityRoomBuilder
             report.Append("Extra stage '").Append(all[i].Title).Append(all[i].mode == StageMode.Pvp ? "' is a PVP arena (the game is single player)." : "' is not one of the five rooms (Stage Select shows it as UNAVAILABLE).").Append('\n');
         }
 
+        if (Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName) == null) { problems++; report.Append("Assets/Resources/PolarityTileSet.asset is missing: room objects will draw as plain coloured shapes.\n"); }
         if (PolarityFind.First<StageLauncher>() == null) { problems++; report.Append("There is no Stage Launcher in this scene.\n"); }
         if (PolarityFind.First<FloorController>() == null) { problems++; report.Append("There is no Floor Controller in this scene (LevelResults needs it).\n"); }
 

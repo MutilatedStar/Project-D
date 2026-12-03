@@ -14,6 +14,7 @@ public class BarrierDoor : MonoBehaviour
     private readonly List<Collider2D> blockers = new List<Collider2D>();
     private bool latch = true;
     private float openAmount;   // 0 closed .. 1 open
+    private readonly List<SpriteRenderer> panels = new List<SpriteRenderer>();   // palette mode: the door sprite of each cell
 
     public bool IsOpen { get; private set; }
 
@@ -34,6 +35,14 @@ public class BarrierDoor : MonoBehaviour
         box.size = Vector2.one;
         blockers.Add(box);
 
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.doorClosed != null)
+        {
+            // palette: the closed door sprite, swapped for the open doorway when the plate is pressed
+            panels.Add(PolarityArt.Make(cell.transform, "Door", t.doorClosed, Color.white, PolarityArt.OrderDoor, worldPos, new Vector2(1f, 1f)));
+            return;
+        }
+
         bars.Add(PolarityArt.Make(cell.transform, "Frame", PolarityArt.Square, new Color(0.45f, 0.18f, 0.18f, 1f), PolarityArt.OrderDoor, worldPos, new Vector2(1f, 1f)));
         bars.Add(PolarityArt.Make(cell.transform, "Panel", PolarityArt.Square, new Color(0.80f, 0.28f, 0.28f, 1f), PolarityArt.OrderDoor + 1, worldPos, new Vector2(0.7f, 0.7f)));
     }
@@ -50,6 +59,14 @@ public class BarrierDoor : MonoBehaviour
         else if (!satisfied && IsOpen && !latch) SetOpen(false);
 
         openAmount = Mathf.MoveTowards(openAmount, IsOpen ? 1f : 0f, Time.deltaTime * 3.5f);
+
+        PolarityTileSet t = PolarityArt.Tiles;
+        for (int i = 0; i < panels.Count; i++)
+        {
+            if (panels[i] == null || t == null) continue;
+            panels[i].sprite = IsOpen && t.doorOpen != null ? t.doorOpen : t.doorClosed;
+            panels[i].color = Color.Lerp(new Color(1f, 0.82f, 0.82f, 1f), Color.white, openAmount);
+        }
         for (int i = 0; i < bars.Count; i++)
         {
             if (bars[i] == null) continue;

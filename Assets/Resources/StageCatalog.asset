@@ -14,15 +14,33 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageCatalog
   stageScene: Puzzle
   stages:
-  - id: 0
-    displayName: Stage 0
+  - id: intake-bay
+    displayName: Intake Bay
     mode: 0
-    order: 0
-    thumbnail: {fileID: 21300000, guid: da24a4e85ae04f3683177671a31a115f, type: 3}
-    description: 
-  - id: pvp-arena-1
-    displayName: PVP Arena 1
-    mode: 1
     order: 1
-    thumbnail: {fileID: 21300000, guid: 2e337018be1747ad98d9ff4f6a74e1ad, type: 3}
-    description: 
+    thumbnail: {fileID: 21300000, guid: 5d89780bc95f754e4fedc1a458894ff6, type: 3}
+    description: 'Switch polarity, fire the pulse, and move the crate onto the plate. That opens the door. Take the core, then reach the hatch.'
+  - id: cable-run
+    displayName: Cable Run
+    mode: 0
+    order: 2
+    thumbnail: {fileID: 21300000, guid: 21d4d88e559f3c1f5a9b609a1289d80b, type: 3}
+    description: 'The electric floor hurts the robot, not the crate. Pulse the crate across it onto the plate - the robot never has to cross.'
+  - id: pillar-hall
+    displayName: Pillar Hall
+    mode: 0
+    order: 3
+    thumbnail: {fileID: 21300000, guid: e50718ddec90b9643070293dcf2c1155, type: 3}
+    description: 'The pillar blocks a straight push. Send the crate along the upper lane, walk around, then pull it into the alcove onto the plate.'
+  - id: live-wire-junction
+    displayName: Live Wire Junction
+    mode: 0
+    order: 4
+    thumbnail: {fileID: 21300000, guid: 4e2cc8e3dbd4e585064b239f50b1c392, type: 3}
+    description: 'Send the crate down the live lane. Mind the arrows and the pulsing strip in front of the core, and recharge when you are low.'
+  - id: reactor-core
+    displayName: Reactor Core
+    mode: 0
+    order: 5
+    thumbnail: {fileID: 21300000, guid: 4b2cc8645ce87d3ebbb514148f90341f, type: 3}
+    description: 'Both plates must be held down at once. Stand where you move one crate without sending the other off course.'

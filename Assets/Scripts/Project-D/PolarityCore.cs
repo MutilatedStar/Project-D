@@ -187,14 +187,13 @@ public static class PolarityDamage
 {
     public const float InvulnerableSeconds = 1.0f;
 
-    // Keyed by the player object itself (not GetInstanceID, which Unity 6.3 made obsolete). Cleared at the start of every room.
-    private static readonly Dictionary<CoopHealth, float> nextHit = new Dictionary<CoopHealth, float>();
+    private static readonly Dictionary<int, float> nextHit = new Dictionary<int, float>();
 
     public static bool IsInvulnerable(CoopHealth player)
     {
         if (player == null) return true;
         float until;
-        return nextHit.TryGetValue(player, out until) && Time.time < until;
+        return nextHit.TryGetValue(player.GetInstanceID(), out until) && Time.time < until;
     }
 
     /// <summary>Returns true if the hit landed.</summary>
@@ -202,7 +201,7 @@ public static class PolarityDamage
     {
         if (player == null || !player.IsAlive || IsInvulnerable(player)) return false;
 
-        nextHit[player] = Time.time + InvulnerableSeconds;
+        nextHit[player.GetInstanceID()] = Time.time + InvulnerableSeconds;
         float amount = Mathf.Max(player.MaxHealth, 1f) * fractionOfMaxHealth * DifficultyRules.TrapDamageScale;
         player.ApplyDamage(amount);
         return true;
@@ -331,6 +330,52 @@ public static class PolarityArt
     public const int OrderCrate = 6;
     public const int OrderArrow = 8;
     public const int OrderFx = 20;
+    /// <summary>On the wall layer, above the painted wall Tilemap (arrow trap bodies and muzzles).</summary>
+    public const int OrderWallTop = 10;
+
+    // Sorting layers the dungeon already uses. The robot is on the "item" layer at order 2; floor-level objects (negative orders) sit below it,
+    // crates / cores / arrows (orders 5 and up) above it. The walls are on a higher layer, so they draw over the robot like the dungeon's walls do.
+    private const int DefaultItemLayerId = -1869315837;
+    private const int DefaultWallLayerId = 714069359;
+
+    private static PolarityTileSet tiles;
+    private static bool tilesLoaded;
+
+    /// <summary>The Tile Palette sprites (Assets/Resources/PolarityTileSet). Null if the asset is missing; everything then draws as plain coloured shapes.</summary>
+    public static PolarityTileSet Tiles
+    {
+        get
+        {
+            if (!tilesLoaded) { tiles = Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName); tilesLoaded = true; }
+            return tiles;
+        }
+    }
+
+    /// <summary>The sprite material the painted Tilemaps use (set by PolarityRoom), so room objects are lit exactly like the floor and walls.</summary>
+    public static Material SharedMaterial;
+
+    public static int ItemLayerId { get { return Tiles != null ? Tiles.itemLayerId : DefaultItemLayerId; } }
+    public static int WallLayerId { get { return Tiles != null ? Tiles.wallLayerId : DefaultWallLayerId; } }
+
+    private static bool IsWallOrder(int order)
+    {
+        return order == OrderWall || order == OrderWall + 1 || order == OrderWallTop || order == OrderWallTop + 1;
+    }
+
+    /// <summary>Sorting layer, order and material for any sprite a room draws.</summary>
+    public static void Style(SpriteRenderer sr, int order)
+    {
+        if (sr == null) return;
+        sr.sortingLayerID = IsWallOrder(order) ? WallLayerId : ItemLayerId;
+        sr.sortingOrder = order;
+        if (SharedMaterial != null) sr.sharedMaterial = SharedMaterial;
+    }
+
+    /// <summary>The palette sprite if there is one, otherwise the plain fallback shape.</summary>
+    public static Sprite Pick(Sprite palette, Sprite fallback) { return palette != null ? palette : fallback; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() { tilesLoaded = false; tiles = null; SharedMaterial = null; }
 
     private static Sprite square, circle, ring;
     private static readonly Sprite[] triangles = new Sprite[4];
@@ -413,17 +458,22 @@ public static class PolarityArt
         }
     }
 
-    /// <summary>Makes a coloured sprite object, size in world units, centred on pos (world space).</summary>
+    /// <summary>Makes a sprite object whatever the sprite's own size is: it is scaled so it covers `size` world units, centred on pos (world space).</summary>
     public static SpriteRenderer Make(Transform parent, string name, Sprite sprite, Color color, int order, Vector2 worldPos, Vector2 size)
     {
         GameObject go = new GameObject(name);
         go.transform.SetParent(parent, false);
         go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
-        go.transform.localScale = new Vector3(size.x, size.y, 1f);
+
+        Vector2 native = sprite != null ? (Vector2)sprite.bounds.size : Vector2.one;
+        if (native.x <= 0.0001f) native.x = 1f;
+        if (native.y <= 0.0001f) native.y = 1f;
+        go.transform.localScale = new Vector3(size.x / native.x, size.y / native.y, 1f);
+
         SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sprite;
         sr.color = color;
-        sr.sortingOrder = order;
+        Style(sr, order);
         return sr;
     }
 

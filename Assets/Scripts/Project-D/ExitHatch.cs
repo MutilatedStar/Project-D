@@ -30,7 +30,9 @@ public class ExitHatch : MonoBehaviour
     private void Awake()
     {
         Vector2 p = transform.position;
-        plate = PolarityArt.Make(transform, "Hatch Plate", PolarityArt.Square, new Color(0.14f, 0.17f, 0.22f, 1f), PolarityArt.OrderPad, p, new Vector2(0.9f, 0.9f));
+        PolarityTileSet t = PolarityArt.Tiles;
+        if (t != null && t.hatch != null) plate = PolarityArt.Make(transform, "Hatch", t.hatch, Color.white, PolarityArt.OrderPad, p, new Vector2(0.9f, 0.9f));
+        else plate = PolarityArt.Make(transform, "Hatch Plate", PolarityArt.Square, new Color(0.14f, 0.17f, 0.22f, 1f), PolarityArt.OrderPad, p, new Vector2(0.9f, 0.9f));
         ring = PolarityArt.Make(transform, "Hatch Ring", PolarityArt.Ring, PolarityColors.Bad, PolarityArt.OrderPad + 1, p, new Vector2(0.8f, 0.8f));
     }
 
@@ -40,6 +42,7 @@ public class ExitHatch : MonoBehaviour
         Color c = unlocked ? PolarityColors.Good : PolarityColors.Bad;
         c.a = unlocked ? 0.7f + 0.3f * Mathf.Sin(Time.time * 4f) : 0.9f;
         ring.color = c;
+        if (PolarityArt.Tiles != null && PolarityArt.Tiles.hatch != null) plate.color = unlocked ? Color.white : new Color(1f, 0.6f, 0.6f, 1f);
 
         if (room == null || room.Completing) return;
 

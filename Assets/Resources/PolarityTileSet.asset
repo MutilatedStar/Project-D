@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: faf692b18c3ec6c13b29dea29c03a83f, type: 3}
+  m_Name: PolarityTileSet
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityTileSet
+  floorA: {fileID: -1612109178, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  floorB: {fileID: -2076491630, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  floorC: {fileID: 875042906, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  wallA: {fileID: 1626924420, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  wallB: {fileID: -1280553782, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  wallEdge: {fileID: -2132076755, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  crate: {fileID: -1289983502, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  plate: {fileID: 2097560282, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  doorClosed: {fileID: -1968949017, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  doorOpen: {fileID: 1670945739, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  hatch: {fileID: -561226373, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  core: {fileID: 1425794498, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  charger: {fileID: 998896581, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  hazardStripes: {fileID: -1290247206, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  energyGrid: {fileID: 1668565824, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  spark: {fileID: 90845522, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  trap: {fileID: 892302629, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  itemLayerId: -1869315837
+  wallLayerId: 714069359

@@ -157,13 +157,13 @@ public class MagneticPulse : MonoBehaviour
         a.transform.SetParent(transform, false);
         aura = a.AddComponent<SpriteRenderer>();
         aura.sprite = PolarityArt.Circle;
-        aura.sortingOrder = PolarityArt.OrderMark;
+        PolarityArt.Style(aura, PolarityArt.OrderMark);
 
         GameObject w = new GameObject("Pulse Wave");
         w.transform.SetParent(transform, false);
         wave = w.AddComponent<SpriteRenderer>();
         wave.sprite = PolarityArt.Ring;
-        wave.sortingOrder = PolarityArt.OrderFx;
+        PolarityArt.Style(wave, PolarityArt.OrderFx);
         wave.enabled = false;
     }
 
