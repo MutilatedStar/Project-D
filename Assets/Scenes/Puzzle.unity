@@ -321,7 +321,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -18749,13 +18749,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TopDownLightRay
   shape: 1
-  size: {x: 6, y: 6}
+  size: {x: 4, y: 6}
   softness: 0.5
   hideShadows: 1
   showLight: 1
-  lightColor: {r: 0.93207544, g: 0.9113668, b: 0.42734772, a: 1}
-  brightness: 0.469
-  rays: 0
+  lightColor: {r: 1, g: 0.93, b: 0.7, a: 1}
+  brightness: 0.3
+  rays: 6
   rayContrast: 0.7
   fadeAlongRay: 0.4
   raysFollowShadowAngle: 1
@@ -18773,7 +18773,7 @@ Transform:
   m_GameObject: {fileID: 126334300}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -17.24, y: -0.25, z: 0}
+  m_LocalPosition: {x: -16.4, y: 4.1, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -18822,7 +18822,7 @@ SpriteRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -19412,7 +19412,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -31000,7 +31000,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -31845,7 +31845,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -47935,6 +47935,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 5628018141983903104, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1039362091}
+    - targetCorrespondingSourceObject: {fileID: 5628018141983903104, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1039362090}
   m_SourcePrefab: {fileID: 100100000, guid: ef67ba864d1ecc042b5f4cf48455c0a6, type: 3}
 --- !u!1 &1039362042 stripped
 GameObject:
@@ -47955,7 +47958,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3c221295678f64b459f7f296cd5a51b0, type: 3}
+  m_Script: {fileID: 11500000, guid: 96829d12036ceb6419426ca253551bfe, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Cainos.PixelArtTopDown_Basic.TopDownCharacterController
 --- !u!114 &1039362045
@@ -48050,7 +48053,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 22052c0475154b5498f11f5bc5d5ab4d, type: 3}
+  m_Script: {fileID: 11500000, guid: a6096d2a966bf8b41827a9e14a452540, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FloorController
   tilemaps: []
@@ -48084,7 +48087,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9476ac7b1392e844dbaa810f347b9a15, type: 3}
+  m_Script: {fileID: 11500000, guid: 4596ac46409dd42489d588231db0d846, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SwordController
   frostSword:
@@ -48412,7 +48415,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3ec15f1470a228242a3b22984d5b795c, type: 3}
+  m_Script: {fileID: 11500000, guid: e666c1465946af441baecd3cc947e684, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerGlow
   showInSinglePlayer: 0
@@ -48443,7 +48446,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 50f8ceca767ab0d48885327db6270c48, type: 3}
+  m_Script: {fileID: 11500000, guid: 3524b8e4acfe8e145b2377855f25d4e6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Cainos.PixelArtTopDown_Basic.TopDownJump
 --- !u!114 &1039362060
@@ -48455,7 +48458,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a255736f5c5fb4e46b87c4dab6277df2, type: 3}
+  m_Script: {fileID: 11500000, guid: ea469b8a00bed4446830ee50021d08f0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoopDowned
   sprite: {fileID: 0}
@@ -48551,7 +48554,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1039362042}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 01d1624fd943cda4cb34b8d4dc27725b, type: 3}
+  m_Script: {fileID: 11500000, guid: 4596ac46409dd42489d588231db0d846, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SwordController
   frostSword:
@@ -49293,7 +49296,6 @@ MonoBehaviour:
   scanRadius: 1.25
   blockedLandingSeconds: 1
   logKeysAtStart: 1
-  logLevels: 1
 --- !u!114 &1039362088
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -49362,6 +49364,130 @@ MonoBehaviour:
   soundSource: {fileID: 0}
   fallClip: {fileID: 0}
   landClip: {fileID: 0}
+--- !u!114 &1039362090
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1039362042}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 67ea1ad95ad09424c82971db0e81f374, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Cainos.PixelArtTopDown_Basic.TopDownLevelWorld
+  mode: 0
+  includeKinematicBodies: 1
+  rescanSeconds: 1
+  rules:
+  - name: Players
+    enabled: 1
+    falls: 1
+    tags: []
+    physicsLayers:
+      serializedVersion: 2
+      m_Bits: 0
+    sortingLayers: []
+    scriptNames:
+    - TopDownJump
+    - TopDownCharacterController
+    useWorldSettings: 1
+    settings:
+      fallEnabled: 1
+      fallWhenUnsupported: 1
+      unsupportedDelay: 0.1
+      fallSecondsPerLevel: 0.2
+      fallDamage: 0
+      damagePerLevel: 5
+      safeFallLevels: 0
+      scaleDamageByDifficulty: 0
+      damageMessage: ApplyDamage
+      heightPerLevel: 0
+      blockedLandingSeconds: 1
+      showShadow: 1
+      fitShadowToSprite: 1
+      shadowSize: {x: 0.8, y: 0.4}
+      shadowOpacity: 0.35
+      shadowShrink: 0.6
+  - name: Foes
+    enabled: 1
+    falls: 1
+    tags: []
+    physicsLayers:
+      serializedVersion: 2
+      m_Bits: 0
+    sortingLayers: []
+    scriptNames:
+    - FoeController
+    useWorldSettings: 1
+    settings:
+      fallEnabled: 1
+      fallWhenUnsupported: 1
+      unsupportedDelay: 0.1
+      fallSecondsPerLevel: 0.2
+      fallDamage: 0
+      damagePerLevel: 5
+      safeFallLevels: 0
+      scaleDamageByDifficulty: 0
+      damageMessage: ApplyDamage
+      heightPerLevel: 0
+      blockedLandingSeconds: 1
+      showShadow: 1
+      fitShadowToSprite: 1
+      shadowSize: {x: 0.8, y: 0.4}
+      shadowOpacity: 0.35
+      shadowShrink: 0.6
+  levels:
+  - name: Ground
+    physicsLayer: Layer 1
+    sortingLayer: Layer 1
+    surface:
+      physicsLayers:
+        serializedVersion: 2
+        m_Bits: 0
+      sortingLayers: []
+    tilemaps: []
+    tilemapNameContains: Background
+  - name: Level 1
+    physicsLayer: Layer 2
+    sortingLayer: Layer 2
+    surface:
+      physicsLayers:
+        serializedVersion: 2
+        m_Bits: 0
+      sortingLayers: []
+    tilemaps: []
+    tilemapNameContains: Middle
+  - name: Level 2
+    physicsLayer: Layer 3
+    sortingLayer: Layer 3
+    surface:
+      physicsLayers:
+        serializedVersion: 2
+        m_Bits: 0
+      sortingLayers: []
+    tilemaps: []
+    tilemapNameContains: Top
+  edgeOnlyColliders: 1
+  ownLevelEdgesBlock: 1
+  defaults:
+    fallEnabled: 1
+    fallWhenUnsupported: 1
+    unsupportedDelay: 0.1
+    fallSecondsPerLevel: 0.2
+    fallDamage: 0
+    damagePerLevel: 5
+    safeFallLevels: 0
+    scaleDamageByDifficulty: 0
+    damageMessage: ApplyDamage
+    heightPerLevel: 0
+    blockedLandingSeconds: 1
+    showShadow: 1
+    fitShadowToSprite: 1
+    shadowSize: {x: 0.8, y: 0.4}
+    shadowOpacity: 0.35
+    shadowShrink: 0.6
+  logAdoptions: 0
 --- !u!114 &1039362091
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -49523,7 +49649,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1079388820}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 396bc59c65f68734f8cc028bdf2d8eae, type: 3}
+  m_Script: {fileID: 11500000, guid: 7253106c498a83045b669b20ad80f7cc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EndScreens
   endingScene: Ending
@@ -49947,7 +50073,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -50321,7 +50447,7 @@ TilemapRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -52758,7 +52884,7 @@ SpriteRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -53042,7 +53168,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1436131600}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 71d987eae440c334ab58e6ddda00d36e, type: 3}
+  m_Script: {fileID: 11500000, guid: 5f28cc0a6731c7f498d55567573cbbea, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HazardTileFx
   effectsEnabled: 1
@@ -53723,7 +53849,6 @@ MonoBehaviour:
       damageMessage: ApplyDamage
       heightPerLevel: 0
       blockedLandingSeconds: 1
-      fallDropDistance: 0.5
       showShadow: 1
       fitShadowToSprite: 1
       shadowSize: {x: 0.8, y: 0.4}
@@ -53752,7 +53877,6 @@ MonoBehaviour:
       damageMessage: ApplyDamage
       heightPerLevel: 0
       blockedLandingSeconds: 1
-      fallDropDistance: 0.5
       showShadow: 1
       fitShadowToSprite: 1
       shadowSize: {x: 0.8, y: 0.4}
@@ -53768,7 +53892,7 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: Background
+    tilemapNameContains: 
   - name: Level 1
     physicsLayer: Layer 2
     sortingLayer: Layer 2
@@ -53778,7 +53902,7 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: Middleground
+    tilemapNameContains: 
   - name: Level 2
     physicsLayer: Layer 3
     sortingLayer: Layer 3
@@ -53788,11 +53912,29 @@ MonoBehaviour:
         m_Bits: 0
       sortingLayers: []
     tilemaps: []
-    tilemapNameContains: Foreground
+    tilemapNameContains: 
+  - name: Level 3
+    physicsLayer: Layer 4
+    sortingLayer: Layer 4
+    surface:
+      physicsLayers:
+        serializedVersion: 2
+        m_Bits: 0
+      sortingLayers: []
+    tilemaps: []
+    tilemapNameContains: 
+  - name: Level 4
+    physicsLayer: Layer 5
+    sortingLayer: Layer 5
+    surface:
+      physicsLayers:
+        serializedVersion: 2
+        m_Bits: 0
+      sortingLayers: []
+    tilemaps: []
+    tilemapNameContains: 
   edgeOnlyColliders: 1
-  ledgeStopsWalkingOff: 0
-  playerAboveAllLevels: 1
-  fallFollowsLevels: 1
+  ownLevelEdgesBlock: 1
   defaults:
     fallEnabled: 1
     fallWhenUnsupported: 1
@@ -53805,7 +53947,6 @@ MonoBehaviour:
     damageMessage: ApplyDamage
     heightPerLevel: 0
     blockedLandingSeconds: 1
-    fallDropDistance: 0.5
     showShadow: 1
     fitShadowToSprite: 1
     shadowSize: {x: 0.8, y: 0.4}
@@ -53853,7 +53994,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1836249733}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 01e431b097b39eb43a379819f854e062, type: 3}
+  m_Script: {fileID: 11500000, guid: 7237f784d899b6341ad65dff564a2a18, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FloorManager
   spawner: {fileID: 0}
@@ -53983,7 +54124,7 @@ SpriteRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -54195,7 +54336,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 2085424870}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ebb9f794a956466498b72b6580e615da, type: 3}
+  m_Script: {fileID: 11500000, guid: e7701a98f8574f241abe4a695d08835a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoopInventoryPanel
   playerNumber: 1
@@ -54276,7 +54417,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageLauncher
   placePlayers: 1
   showBanner: 1
-  testStageId: 
+  testStageId: intake-bay
   pvpWhenNoStage: 0
 --- !u!114 &7000000004
 MonoBehaviour:
@@ -54326,11 +54467,15 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 7000000008}
+  - {fileID: 7100000012}
+  - {fileID: 7100000022}
+  - {fileID: 7100000032}
+  - {fileID: 7100000042}
+  - {fileID: 7100000052}
   - {fileID: 7000000043}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &7000000007
+--- !u!1 &7100000011
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -54338,52 +54483,66 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 7000000008}
-  - component: {fileID: 7000000009}
+  - component: {fileID: 7100000012}
+  - component: {fileID: 7100000013}
+  - component: {fileID: 7100000014}
   m_Layer: 0
-  m_Name: PVP Arena 1
+  m_Name: Intake Bay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &7000000008
+--- !u!4 &7100000012
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7000000007}
+  m_GameObject: {fileID: 7100000011}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -168.638, y: 64.797, z: 0}
+  m_LocalPosition: {x: 400, y: 400, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 7000000011}
+  - {fileID: 7100000016}
   m_Father: {fileID: 7000000006}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &7000000009
+--- !u!114 &7100000013
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7000000007}
+  m_GameObject: {fileID: 7100000011}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
-  stageId: 
-  displayName: PVP Arena 1
-  mode: 1
+  stageId: intake-bay
+  displayName: Intake Bay
+  mode: 0
   order: 1
-  thumbnail: {fileID: 21300000, guid: 2e337018be1747ad98d9ff4f6a74e1ad, type: 3}
-  description: 
-  player1Spawn: {fileID: 7000000011}
+  thumbnail: {fileID: 0}
+  description: 'Switch polarity, fire the pulse, and move the crate onto the plate. That opens the door. Take the core, then reach the hatch.'
+  player1Spawn: {fileID: 7100000016}
   player2Spawn: {fileID: 0}
---- !u!1 &7000000010
+--- !u!114 &7100000014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000011}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3723c05c5e5d40cecb05e4b590aed889, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityRoom
+  roomNumber: 1
+--- !u!1 &7100000015
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -54391,7 +54550,7 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 7000000011}
+  - component: {fileID: 7100000016}
   m_Layer: 0
   m_Name: P1 Spawn
   m_TagString: Untagged
@@ -54399,20 +54558,412 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &7000000011
+--- !u!4 &7100000016
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7000000010}
+  m_GameObject: {fileID: 7100000015}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -10.2, y: 0, z: 0}
+  m_LocalPosition: {x: 2.5, y: -3.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 7000000008}
+  m_Father: {fileID: 7100000012}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &7100000021
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000022}
+  - component: {fileID: 7100000023}
+  - component: {fileID: 7100000024}
+  m_Layer: 0
+  m_Name: Cable Run
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000022
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000021}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 460, y: 400, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7100000026}
+  m_Father: {fileID: 7000000006}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7100000023
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000021}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
+  stageId: cable-run
+  displayName: Cable Run
+  mode: 0
+  order: 2
+  thumbnail: {fileID: 0}
+  description: 'The electric floor hurts the robot, not the crate. Pulse the crate across it onto the plate - the robot never has to cross.'
+  player1Spawn: {fileID: 7100000026}
+  player2Spawn: {fileID: 0}
+--- !u!114 &7100000024
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000021}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3723c05c5e5d40cecb05e4b590aed889, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityRoom
+  roomNumber: 2
+--- !u!1 &7100000025
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000026}
+  m_Layer: 0
+  m_Name: P1 Spawn
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000026
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000025}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.5, y: -6.5, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7100000022}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &7100000031
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000032}
+  - component: {fileID: 7100000033}
+  - component: {fileID: 7100000034}
+  m_Layer: 0
+  m_Name: Pillar Hall
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000032
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000031}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 520, y: 400, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7100000036}
+  m_Father: {fileID: 7000000006}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7100000033
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000031}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
+  stageId: pillar-hall
+  displayName: Pillar Hall
+  mode: 0
+  order: 3
+  thumbnail: {fileID: 0}
+  description: 'The pillar blocks a straight push. Send the crate along the upper lane, walk around, then pull it into the alcove onto the plate.'
+  player1Spawn: {fileID: 7100000036}
+  player2Spawn: {fileID: 0}
+--- !u!114 &7100000034
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000031}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3723c05c5e5d40cecb05e4b590aed889, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityRoom
+  roomNumber: 3
+--- !u!1 &7100000035
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000036}
+  m_Layer: 0
+  m_Name: P1 Spawn
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000036
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000035}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 3.5, y: -8.5, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7100000032}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &7100000041
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000042}
+  - component: {fileID: 7100000043}
+  - component: {fileID: 7100000044}
+  m_Layer: 0
+  m_Name: Live Wire Junction
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000042
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000041}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 580, y: 400, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7100000046}
+  m_Father: {fileID: 7000000006}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7100000043
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000041}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
+  stageId: live-wire-junction
+  displayName: Live Wire Junction
+  mode: 0
+  order: 4
+  thumbnail: {fileID: 0}
+  description: 'Send the crate down the live lane. Mind the arrows and the pulsing strip in front of the core, and recharge when you are low.'
+  player1Spawn: {fileID: 7100000046}
+  player2Spawn: {fileID: 0}
+--- !u!114 &7100000044
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000041}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3723c05c5e5d40cecb05e4b590aed889, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityRoom
+  roomNumber: 4
+--- !u!1 &7100000045
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000046}
+  m_Layer: 0
+  m_Name: P1 Spawn
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000046
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000045}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 3.5, y: -9.5, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7100000042}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &7100000051
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000052}
+  - component: {fileID: 7100000053}
+  - component: {fileID: 7100000054}
+  m_Layer: 0
+  m_Name: Reactor Core
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000052
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000051}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 640, y: 400, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7100000056}
+  m_Father: {fileID: 7000000006}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7100000053
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000051}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
+  stageId: reactor-core
+  displayName: Reactor Core
+  mode: 0
+  order: 5
+  thumbnail: {fileID: 0}
+  description: 'Both plates must be held down at once. Stand where you move one crate without sending the other off course.'
+  player1Spawn: {fileID: 7100000056}
+  player2Spawn: {fileID: 0}
+--- !u!114 &7100000054
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000051}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3723c05c5e5d40cecb05e4b590aed889, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityRoom
+  roomNumber: 5
+--- !u!1 &7100000055
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7100000056}
+  m_Layer: 0
+  m_Name: P1 Spawn
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7100000056
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7100000055}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 3.5, y: -6.5, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7100000052}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &7000000042
 GameObject:
@@ -54423,7 +54974,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7000000043}
-  - component: {fileID: 7000000044}
   m_Layer: 0
   m_Name: Stage 0
   m_TagString: Untagged
@@ -54447,26 +54997,6 @@ Transform:
   - {fileID: 7000000046}
   m_Father: {fileID: 7000000006}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &7000000044
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7000000042}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5699890bbba748b58e1948d59994cf41, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::StageDefinition
-  stageId: 0
-  displayName: Stage 0
-  mode: 0
-  order: 0
-  thumbnail: {fileID: 21300000, guid: da24a4e85ae04f3683177671a31a115f, type: 3}
-  description: 
-  player1Spawn: {fileID: 7000000046}
-  player2Spawn: {fileID: 0}
 --- !u!1 &7000000045
 GameObject:
   m_ObjectHideFlags: 0
