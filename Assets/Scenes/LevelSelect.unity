@@ -248,6 +248,77 @@ MonoBehaviour:
   minCardHeight: 640
   sideGlow: 1
   uiBuilt: 0
+--- !u!1 &1920000001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1920000002}
+  - component: {fileID: 1920000003}
+  m_Layer: 0
+  m_Name: Menu Theme
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1920000002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1920000001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1920000003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1920000001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7c3f9a2e5b8d4e1fa6c0d93b2e4f7a18, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PolarityMenuTheme
+  themeCamera: 1
+  addBackdrop: 1
+  recolorUi: 1
+  voidColor: {r: 0.054901961, g: 0.070588235, b: 0.10588235, a: 1}
+  hullDark: {r: 0.10196078, g: 0.1254902, b: 0.18039216, a: 1}
+  hullPanel: {r: 0.16470588, g: 0.19607843, b: 0.25882353, a: 1}
+  hullEdge: {r: 0.25098039, g: 0.28235294, b: 0.36078431, a: 1}
+  hullLight: {r: 0.35294118, g: 0.4, b: 0.47058824, a: 1}
+  steelText: {r: 0.60392157, g: 0.65882353, b: 0.75294118, a: 1}
+  iceWhite: {r: 0.90980392, g: 0.93333333, b: 0.97254902, a: 1}
+  amber: {r: 0.94901961, g: 0.74901961, b: 0.25098039, a: 1}
+  teal: {r: 0.24313725, g: 0.90196078, b: 0.81568627, a: 1}
+  attractBlue: {r: 0.29019608, g: 0.56470588, b: 1, a: 1}
+  repelCoral: {r: 1, g: 0.41960784, b: 0.41960784, a: 1}
+  backdropSortingOrder: -500
+  backdropBase: {r: 0.078431373, g: 0.10196078, b: 0.15686275, a: 1}
+  panelTexelScale: 4
+  hazardStripes: 1
+  hazardStripeAlpha: 0.55
+  stripeHeight: 14
+  vignette: 1
+  vignetteStrength: 0.85
+  scanInterval: 0.1
+  skipNameContains:
+  - Thumb
+  - Preview
+  - Photo
 --- !u!1001 &351642386607453115
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -582,3 +653,4 @@ SceneRoots:
   m_Roots:
   - {fileID: 351642386607453115}
   - {fileID: 1910000002}
+  - {fileID: 1920000002}
