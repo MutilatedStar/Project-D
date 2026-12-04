@@ -171,12 +171,11 @@ public class FoeController : MonoBehaviour
     [SerializeField] private Vector2 wanderTurnTime = new Vector2(1.5f, 4f);
 
     [Header("Damage")]
-    [Tooltip("Damage dealt to the player per hit, before the difficulty multiplier.")]
+    [Tooltip("Damage dealt to the player per hit, before the difficulty multiplier. The multiplier is the game-wide one, DifficultyRules.DamageScale: " +
+             "Easy x0.5, Medium x1, Hard x2 (x4 in Hard's danger mode), the same as lava, water, spikes and traps.")]
     [SerializeField] private float contactDamage = 10f;
     [Tooltip("Seconds between hits while touching the player.")]
     [SerializeField] private float attackCooldown = 1f;
-    [Tooltip("Damage multiplier per difficulty (Easy / Normal / Hard).")]
-    [SerializeField] private DifficultyScale damageScale = new DifficultyScale(0.75f, 1f, 1.5f);
 
     [Header("Score")]
     [Tooltip("Points for killing this foe, before the difficulty multiplier.")]
@@ -1347,7 +1346,7 @@ public class FoeController : MonoBehaviour
 
         if (victim == null || victim.CurrentHealth <= 0f) return;   // not a player, or already down
 
-        DealDamage(victim, contactDamage * damageScale.Get(CurrentDifficulty) * damageRoll);
+        DealDamage(victim, contactDamage * DifficultyRules.DamageScale * damageRoll);   // one multiplier for the whole game: 0.5 / 1 / 2, 4 in danger mode
         nextAttackTime = Time.time + attackCooldown;
     }
 

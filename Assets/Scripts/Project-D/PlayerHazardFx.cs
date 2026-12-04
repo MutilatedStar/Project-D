@@ -12,6 +12,9 @@ using Ilumisoft.HealthSystem;
 ///   HEAT (lava)      a red layer fades in over the sprite: a little at first, then more and more, and in the last moments it flashes faster and faster.
 ///                    It is a separate red picture drawn on top, not the sprite's own colour, so it works on any robot colours and never fights with PlayerGlow or
 ///                    PlayerDamageEffects. While the player is jumping it rides on the raised copy that TopDownJump draws.
+///   DANGER (Hard)    when Hard's danger mode switches on (DifficultyRules.DangerMode, three minutes into a room) the robot turns red: the same red layer as the
+///                    heat, fading in and then slowly pulsing like a warning light for as long as danger lasts. It needs nothing from FloorManager: this script
+///                    adds itself to the players when danger starts (see HandleDangerChanged), and lava heat can still go brighter on top of it.
 ///   BLOWING UP       Explode() throws red-hot embers and bursts the robot into pieces of its own colours (FoeDeathExplosion, added to the player if it has none).
 ///                    The robot comes back by itself once the player is alive again (a revive or a respawn).
 ///
@@ -65,6 +68,18 @@ public class PlayerHazardFx : MonoBehaviour
     [Tooltip("Drawing order of the red layer above the robot's picture.")]
     [SerializeField] private int overlaySortingOffset = 1;
 
+    [Header("Danger (Hard, after the danger timer)")]
+    [Tooltip("The colour the robot turns when Hard's danger mode is on.")]
+    [SerializeField] private Color dangerColor = new Color(1f, 0.08f, 0.04f, 1f);
+    [Tooltip("How much of the red covers the robot at its brightest. 1 = flat red, lower lets the robot's own picture show through.")]
+    [SerializeField, Range(0f, 1f)] private float dangerOverlay = 0.6f;
+    [Tooltip("How much the slow pulse dims the red at its dimmest. 0 = a steady red.")]
+    [SerializeField, Range(0f, 1f)] private float dangerPulseDepth = 0.35f;
+    [Tooltip("How fast the red pulses (radians per second: 4 is about one pulse every 1.5 seconds).")]
+    [SerializeField, Min(0f)] private float dangerPulseSpeed = 4f;
+    [Tooltip("Seconds the robot takes to turn red when danger starts, and to turn back when it ends.")]
+    [SerializeField, Min(0.05f)] private float dangerFadeSeconds = 1f;
+
     [Header("Blowing up")]
     [Tooltip("How many red-hot embers fly out. 0 = none (the robot still bursts into pieces).")]
     [SerializeField, Min(0)] private int emberCount = 36;
@@ -88,6 +103,7 @@ public class PlayerHazardFx : MonoBehaviour
     private bool exploded;
     private float sparkLevel;   // 0..1, set by FloorManager
     private float heat;         // 0..1, set by FloorManager
+    private float dangerLevel;  // 0..1, fades toward 1 while DifficultyRules.DangerMode is on
     private float shapeWidth = -1f;
 
     /// <summary>True from the moment the robot blows up until the player is alive again.</summary>
@@ -122,6 +138,7 @@ public class PlayerHazardFx : MonoBehaviour
 
         // The red layer must be off BEFORE the explosion looks for pictures to turn into pieces, or it would burst too.
         heat = 0f;
+        dangerLevel = 0f;
         sparkLevel = 0f;
         if (overlay != null) overlay.enabled = false;
         UpdateSparks();
@@ -131,6 +148,30 @@ public class PlayerHazardFx : MonoBehaviour
         if (boom == null) boom = GetComponent<FoeDeathExplosion>();
         if (boom == null) boom = gameObject.AddComponent<FoeDeathExplosion>();
         boom.Explode();
+    }
+
+    // ------------------------------------------------------------ danger mode: make sure every player can turn red
+
+    // FloorManager only adds this script when lava or water needs it, so on its own a player could have none when danger starts.
+    // DifficultyRules raises DangerChanged, and this adds the script to every player that counts and has none yet.
+    // BeforeSceneLoad + "-=" first, so a second play session (domain reload off) never listens twice.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void HookDanger()
+    {
+        DifficultyRules.DangerChanged -= HandleDangerChanged;
+        DifficultyRules.DangerChanged += HandleDangerChanged;
+    }
+
+    private static void HandleDangerChanged(bool on)
+    {
+        if (!on || !DifficultyRules.DangerMode) return;
+
+        for (int n = 1; n <= TrapPlayers.MaxPlayers; n++)
+        {
+            CoopHealth p = CoopHealth.Get(n);
+            if (p == null || !CoopRules.Counts(p.PlayerNumber)) continue;
+            if (p.GetComponent<PlayerHazardFx>() == null) p.gameObject.AddComponent<PlayerHazardFx>();
+        }
     }
 
     // ------------------------------------------------------------ setup
@@ -359,22 +400,49 @@ public class PlayerHazardFx : MonoBehaviour
 
     // ------------------------------------------------------------ the red layer
 
+    // Fades the danger red in while Hard's danger mode is on and out when it is not (or the robot is down or blown up).
+    private void UpdateDanger()
+    {
+        bool want = DifficultyRules.DangerMode && !exploded && (health == null || health.IsAlive);
+        float target = want ? 1f : 0f;
+        if (Mathf.Approximately(dangerLevel, target)) return;
+
+        dangerLevel = Mathf.MoveTowards(dangerLevel, target, Time.deltaTime / Mathf.Max(0.05f, dangerFadeSeconds));
+    }
+
+    // How strong the danger red is right now: a slow pulse (like a warning light) on top of the fade.
+    private float DangerAmount()
+    {
+        if (exploded || dangerLevel <= 0.001f) return 0f;
+
+        float wave = 0.5f + 0.5f * Mathf.Sin(Time.time * dangerPulseSpeed);
+        return dangerLevel * dangerOverlay * (1f - dangerPulseDepth * wave);
+    }
+
     private void UpdateOverlay()
     {
-        float amount = exploded ? 0f : heat * heatMaxOverlay;
-        if (amount <= 0.002f || sprite == null || sprite.sprite == null)
-        {
-            if (overlay != null && overlay.enabled) overlay.enabled = false;
-            return;
-        }
+        UpdateDanger();
+
+        float heatAmount = exploded ? 0f : heat * heatMaxOverlay;
 
         // The last stretch before the explosion: the red flashes, faster and faster.
-        if (heat > pulseStartsAt && pulseDepth > 0f)
+        if (heatAmount > 0f && heat > pulseStartsAt && pulseDepth > 0f)
         {
             float k = Mathf.InverseLerp(pulseStartsAt, 1f, heat);
             float speed = Mathf.Lerp(pulseSpeedSlow, pulseSpeedFast, k);
             float wave = 0.5f + 0.5f * Mathf.Sin(Time.time * speed);
-            amount *= 1f - pulseDepth * k * wave;
+            heatAmount *= 1f - pulseDepth * k * wave;
+        }
+
+        // Heat and danger share ONE red layer: whichever is stronger shows, so lava can still glow brighter on top of danger.
+        float dangerAmount = DangerAmount();
+        float amount = Mathf.Max(heatAmount, dangerAmount);
+        Color tint = heatAmount >= dangerAmount ? heatColor : dangerColor;
+
+        if (amount <= 0.002f || sprite == null || sprite.sprite == null)
+        {
+            if (overlay != null && overlay.enabled) overlay.enabled = false;
+            return;
         }
 
         EnsureOverlay();
@@ -399,7 +467,7 @@ public class PlayerHazardFx : MonoBehaviour
         if (overlay.sharedMaterial != drawn.sharedMaterial) overlay.sharedMaterial = drawn.sharedMaterial;   // same lighting as the robot itself
         overlay.sortingLayerID = drawn.sortingLayerID;
         overlay.sortingOrder = drawn.sortingOrder + overlaySortingOffset;
-        overlay.color = new Color(heatColor.r, heatColor.g, heatColor.b, Mathf.Clamp01(amount));
+        overlay.color = new Color(tint.r, tint.g, tint.b, Mathf.Clamp01(amount));
         overlay.enabled = true;
     }
 

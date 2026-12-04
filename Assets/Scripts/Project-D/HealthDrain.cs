@@ -6,6 +6,10 @@ namespace Ilumisoft.HealthSystem
     /// Slowly drains the health of the HealthComponent on this object, like a battery running down.
     /// Any heal pauses the drain for a set time, then it picks back up.
     /// Works with Health or any other HealthComponent.
+    ///
+    /// DIFFICULTY (Follow Difficulty, on by default): the tick follows DifficultyRules. Easy ticks exactly as it is set up here (or by Configure).
+    /// Medium ticks 1.5x faster, Hard 2.5x faster ("rapid"). The damage of one tick is NOT doubled on Hard, but in Hard's danger mode every
+    /// tick hits 4x. The difficulty's damage multiplier (x0.5 / x1 / x2) is deliberately not applied to the tick.
     /// </summary>
     [AddComponentMenu("Health System/Health Drain")]
     public class HealthDrain : MonoBehaviour
@@ -29,6 +33,10 @@ namespace Ilumisoft.HealthSystem
         [Header("Healing")]
         [SerializeField, Min(0), Tooltip("How many seconds the drain stops for after the player is healed")]
         float pauseAfterHeal = 5f;
+
+        [Header("Difficulty")]
+        [SerializeField, Tooltip("ON: the tick follows the difficulty (DifficultyRules): Easy = as set up above, Medium ticks 1.5x faster, Hard 2.5x faster, and in Hard's danger mode every tick hits 4x. Leave ON for the player. Turn OFF on anything that is not a player.")]
+        bool followDifficulty = true;
 
         float tickTimer;
         float elapsed;        // time spent actually draining since it was turned on
@@ -127,14 +135,17 @@ namespace Ilumisoft.HealthSystem
                 return;
             }
 
-            tickTimer += Time.deltaTime;
+            // A faster difficulty fills the tick timer faster, so "Tick Interval" keeps meaning "seconds at Easy speed" and a change of
+            // difficulty (or danger mode) takes hold on the very next frame.
+            tickTimer += Time.deltaTime * (followDifficulty ? DifficultyRules.TickRateScale : 1f);
 
             while (tickTimer >= tickInterval)
             {
                 tickTimer -= tickInterval;
 
                 // Goes through ApplyDamage, so OnHealthChanged / OnHealthEmpty fire like normal damage
-                health.ApplyDamage(drainAmount);
+                float damage = followDifficulty ? drainAmount * DifficultyRules.TickDamageScale : drainAmount;
+                health.ApplyDamage(damage);
 
                 if (!health.IsAlive) break;
             }
