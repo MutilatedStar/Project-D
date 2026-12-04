@@ -8,7 +8,7 @@ using UnityEngine;
 ///     Easy         x 0.5                       x 0.5     x 1   (as set up)   x 1   (as set up)   yes       the other keeps playing
 ///     Medium       x 1                         x 1       x 1.5 (faster)      x 1                 yes       the other keeps playing   ("Medium" is FoeController.Difficulty.Normal)
 ///     Hard         x 2                         x 2       x 2.5 (rapid)       x 1                 no        BOTH die
-///     Hard DANGER  x 4                         x 2       x 2.5 (rapid)       x 4                 no        BOTH die      (3 minutes into a room: the robot turns red)
+///     Hard DANGER  x 4                         x 2       x 2.5 (rapid)       x 4                 no        BOTH die      (3 minutes of play into a room: the robot turns red)
 ///
 /// "Damage taken" is every hit the players take: lava heat, water, spikes, traps (arrows, lasers...), the Polarity Shift hazards, and foe
 /// contact damage. The battery tick (HealthDrain) is NOT scaled by it: the tick gets harder by ticking FASTER (Medium, Hard) and, in danger
@@ -30,8 +30,14 @@ using UnityEngine;
 ///   ScoreScale      0.5 / 1 / 2 for Active (Polarity Shift's score multiplier).
 ///   CoresRequired   Normal and Hard: the exit hatch needs the room's energy cores. Easy: cores are optional.
 ///   HatchStartsUnlocked  Easy only.
-///   DangerMode      Hard only: switched on by PolarityRoom three minutes into a room (DangerDelaySeconds). Damage goes to 4x, the tick
-///                   hits 4x, and every robot glows red (PlayerHazardFx draws it).
+///   DangerMode      Hard only: switched on by the DANGER COUNTDOWN three minutes (DangerDelaySeconds) of play into a room. Damage goes to 4x,
+///                   the tick hits 4x, and every robot glows red (PlayerHazardFx draws it).
+///   StartDangerTimer()  THE ROOM CALLS THIS when it begins (a new room, or the same room started over). It starts the countdown from 0.
+///                   After that the countdown looks after itself (see DangerTimer): it starts over when the team goes into a different room
+///                   (floor change), when the floor is restarted (Retry), and when any player dies; it waits while the Scanner Lens is HELD
+///                   (the stage freeze), the pause menu / notebook / stairs menu / game-over screen is up; it never counts on Easy or Medium.
+///   StopDangerTimer()   the room is over: removes the countdown and puts danger out.
+///   DangerSecondsElapsed / DangerSecondsLeft   the countdown, for a HUD.
 ///   DangerChanged   raised when SetDanger flips danger on or off (PlayerHazardFx listens, to put the red glow on the players).
 ///   LinkedDeath     true on Hard: when one player dies the rest die too. CoopHealth does it.
 ///   CanRevive       false on Hard and in PVP. CoopDowned asks before it lets anybody save a downed player.
@@ -136,6 +142,41 @@ public static class DifficultyRules
         get { return _danger && Active == FoeController.Difficulty.Hard; }
     }
 
+    // ------------------------------------------------------------ the danger countdown (DangerTimer does the counting)
+
+    /// <summary>A room begins: start the danger countdown from 0 (and put danger out if it was on). Call it once at the start of every room and
+    /// every time a room is started over. Everything else (floor change, Retry, a death, the lens, pausing) the countdown handles by itself.</summary>
+    public static void StartDangerTimer()
+    {
+        DangerTimer.Begin();
+    }
+
+    /// <summary>The room is over: removes the countdown and puts danger mode out.</summary>
+    public static void StopDangerTimer()
+    {
+        DangerTimer.End();
+    }
+
+    /// <summary>True while a countdown exists for this room.</summary>
+    public static bool DangerTimerRunning
+    {
+        get { return DangerTimer.IsRunning; }
+    }
+
+    /// <summary>Seconds of real play counted so far in this room attempt (waits while the game is held; 0 if there is no countdown or the difficulty is not Hard).</summary>
+    public static float DangerSecondsElapsed
+    {
+        get { return DangerTimer.Elapsed; }
+    }
+
+    /// <summary>Seconds until danger mode switches on (0 once it is on). DangerDelaySeconds when no countdown is running.</summary>
+    public static float DangerSecondsLeft
+    {
+        get { return Mathf.Max(0f, DangerDelaySeconds - DangerTimer.Elapsed); }
+    }
+
+    /// <summary>Switches danger mode on or off by hand. The countdown calls this itself (on at DangerDelaySeconds, off whenever it starts over), so a room
+    /// does not need to. Only does anything on Hard (DangerMode is never true on another difficulty).</summary>
     public static void SetDanger(bool on)
     {
         if (_danger == on) return;
