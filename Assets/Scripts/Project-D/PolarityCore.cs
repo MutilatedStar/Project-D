@@ -354,6 +354,19 @@ public static class PolarityArt
     /// <summary>The sprite material the painted Tilemaps use (set by PolarityRoom), so room objects are lit exactly like the floor and walls.</summary>
     public static Material SharedMaterial;
 
+    /// <summary>
+    /// The material every room sprite is drawn with: the one named on PolarityTileSet (Material/MT Tileset, which renders correctly in this project),
+    /// otherwise the sprite material a painted tilemap already had.
+    /// </summary>
+    public static Material SpriteMaterial
+    {
+        get
+        {
+            Material forced = Tiles != null ? Tiles.spriteMaterial : null;
+            return forced != null ? forced : SharedMaterial;
+        }
+    }
+
     public static int ItemLayerId { get { return Tiles != null ? Tiles.itemLayerId : DefaultItemLayerId; } }
     public static int WallLayerId { get { return Tiles != null ? Tiles.wallLayerId : DefaultWallLayerId; } }
 
@@ -368,7 +381,8 @@ public static class PolarityArt
         if (sr == null) return;
         sr.sortingLayerID = IsWallOrder(order) ? WallLayerId : ItemLayerId;
         sr.sortingOrder = order;
-        if (SharedMaterial != null) sr.sharedMaterial = SharedMaterial;
+        Material material = SpriteMaterial;
+        if (material != null) sr.sharedMaterial = material;
     }
 
     /// <summary>The palette sprite if there is one, otherwise the plain fallback shape.</summary>

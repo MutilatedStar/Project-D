@@ -58,6 +58,7 @@ public class PolarityRoom : MonoBehaviour
     private string[] rows;
     private int gridW, gridH;
     private Transform paintedGrid;   // the room's painted Tilemaps ("Grid" child), if the scene has them
+    private static bool warnedNoMaterial;
     private bool wasLightsOut;
     private bool dangerShown;
     private int scoreAtStart;
@@ -431,15 +432,30 @@ public class PolarityRoom : MonoBehaviour
     {
         if (paintedGrid == null) return;
 
+        // The painted tilemaps are drawn with the material named on PolarityTileSet (MT Tileset). The scene file already says so; this makes sure of it at start,
+        // so a room can never fall back to the URP lit sprite material (pink in this project).
+        Material forced = PolarityArt.Tiles != null ? PolarityArt.Tiles.spriteMaterial : null;
+        if (forced == null && !warnedNoMaterial)
+        {
+            warnedNoMaterial = true;
+            Debug.LogWarning("PolarityTileSet has no Sprite Material assigned. If the rooms look pink, assign Material/MT Tileset to Assets/Resources/PolarityTileSet.asset.", this);
+        }
+
         Transform floor = paintedGrid.Find("Floor");
         if (floor != null)
         {
             TilemapRenderer fr = floor.GetComponent<TilemapRenderer>();
-            if (fr != null && fr.sharedMaterial != null) PolarityArt.SharedMaterial = fr.sharedMaterial;
+            if (fr != null)
+            {
+                if (forced != null) fr.sharedMaterial = forced;
+                else if (fr.sharedMaterial != null) PolarityArt.SharedMaterial = fr.sharedMaterial;
+            }
         }
 
         Transform walls = paintedGrid.Find("Walls");
         if (walls == null) return;
+        TilemapRenderer wr = walls.GetComponent<TilemapRenderer>();
+        if (wr != null && forced != null) wr.sharedMaterial = forced;
         TilemapCollider2D tc = walls.GetComponent<TilemapCollider2D>();
         if (tc == null || walls.GetComponent<CompositeCollider2D>() != null) return;
 
@@ -467,18 +483,9 @@ public class PolarityRoom : MonoBehaviour
             poly.points = PolarityArt.TrianglePoints(corner);
             PolarityPhysics.UseInComposite(poly);
 
-            if (palette)
-            {
-                // the wall tile's own art, shown only inside the triangle by a sprite mask, so a bevel looks like the walls around it
-                SpriteRenderer art = PolarityArt.Make(tile.transform, "Bevel", t.wallA, Color.white, PolarityArt.OrderWall + 1, pos, Vector2.one);
-                art.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
-                GameObject maskObject = new GameObject("Bevel Mask");
-                maskObject.transform.SetParent(tile.transform, false);
-                maskObject.transform.position = new Vector3(pos.x, pos.y, 0f);
-                SpriteMask mask = maskObject.AddComponent<SpriteMask>();
-                mask.sprite = PolarityArt.Triangle(corner);
-            }
-            else PolarityArt.Make(tile.transform, "Bevel", PolarityArt.Triangle(corner), PolarityColors.Wall, PolarityArt.OrderWall, pos, Vector2.one);
+            // A triangle in the wall tile's colour (a sprite mask can't be used: the project's sprite shader sets its own stencil and would ignore the mask).
+            Color bevelColor = palette ? t.bevelColor : PolarityColors.Wall;
+            PolarityArt.Make(tile.transform, "Bevel", PolarityArt.Triangle(corner), bevelColor, PolarityArt.OrderWall + 1, pos, Vector2.one);
             return;
         }
 

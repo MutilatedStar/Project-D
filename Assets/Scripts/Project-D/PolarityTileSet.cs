@@ -35,6 +35,13 @@ public class PolarityTileSet : ScriptableObject
     public Sprite spark;           // the zig-zag drawn over electric floor
     public Sprite trap;            // arrow trap body
 
+    [Header("Rendering")]
+    [Tooltip("The material every room sprite and painted room tilemap is drawn with. Set to Material/MT Tileset: the project's own Cainos sprite shader, the same one the player already renders correctly with. " +
+             "The URP 'Sprite-Lit-Default' material renders pink in this project, so rooms must not use it. Leave empty only if you want Unity's default sprite material.")]
+    public Material spriteMaterial;
+    [Tooltip("Colour of the bevelled wall corners (about the average colour of the wall tile).")]
+    public Color bevelColor = new Color(0.43f, 0.47f, 0.56f, 1f);
+
     [Header("Sorting layers the dungeon already uses (by id)")]
     [Tooltip("The layer the robot is drawn on. Floor-level objects sit below the robot on it, crates and items above it.")]
     public int itemLayerId = -1869315837;

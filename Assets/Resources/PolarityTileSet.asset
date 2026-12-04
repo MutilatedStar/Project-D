@@ -29,5 +29,7 @@ MonoBehaviour:
   energyGrid: {fileID: 1668565824, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   spark: {fileID: 90845522, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   trap: {fileID: 892302629, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  spriteMaterial: {fileID: 2100000, guid: 57c303a67817e084997480cafcb3ac9f, type: 2}
+  bevelColor: {r: 0.3243, g: 0.3688, b: 0.4411, a: 1}
   itemLayerId: -1869315837
   wallLayerId: 714069359

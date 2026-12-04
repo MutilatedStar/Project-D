@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
 using UnityEngine.Tilemaps;
 
 /// <summary>
@@ -216,9 +217,10 @@ public static class PolarityRoomBuilder
             return;
         }
 
-        // the dungeon's own tilemap material, so the rooms are lit the same way
-        Material material = null;
-        TilemapRenderer[] renderers = Resources.FindObjectsOfTypeAll<TilemapRenderer>();
+        // the working sprite material named on PolarityTileSet (Material/MT Tileset); only if there is none, borrow the dungeon's tilemap material
+        PolarityTileSet tileSet = Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName);
+        Material material = tileSet != null ? tileSet.spriteMaterial : null;
+        TilemapRenderer[] renderers = material != null ? new TilemapRenderer[0] : Resources.FindObjectsOfTypeAll<TilemapRenderer>();
         for (int i = 0; i < renderers.Length && material == null; i++)
         {
             if (renderers[i] != null && renderers[i].gameObject.scene == scene && renderers[i].GetComponentInParent<PolarityRoom>() == null) material = renderers[i].sharedMaterial;
@@ -327,6 +329,101 @@ public static class PolarityRoomBuilder
         return false;
     }
 
+
+    // ------------------------------------------------------------ rendering: finding and fixing pink
+
+    // Materials that render pink in this project: no shader, a shader that does not compile for this pipeline, Unity's error shader,
+    // and the URP lit sprite material ("Sprite-Lit-Default"), which is what turned the dungeon and the rooms pink here while the Cainos sprite shader drew fine.
+    private static bool LooksBroken(Material m)
+    {
+        if (m == null || m.shader == null) return true;
+        if (!m.shader.isSupported) return true;
+        string n = m.shader.name;
+        return n.Contains("InternalError") || n.Contains("Sprite-Lit-Default");
+    }
+
+    [MenuItem("Polarity Shift/Diagnose Rendering")]
+    public static void DiagnoseRendering()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        StringBuilder report = new StringBuilder();
+
+        RenderPipelineAsset pipeline = GraphicsSettings.currentRenderPipeline;
+        report.Append("Render pipeline: ").Append(pipeline != null ? pipeline.name + " (" + pipeline.GetType().Name + ")" : "none (built-in)").Append('\n');
+
+        PolarityTileSet tileSet = Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName);
+        report.Append("PolarityTileSet: ").Append(tileSet == null ? "MISSING" : "found").Append(", Sprite Material: ")
+              .Append(tileSet != null && tileSet.spriteMaterial != null ? tileSet.spriteMaterial.name + " (shader " + tileSet.spriteMaterial.shader.name + ", supported: " + tileSet.spriteMaterial.shader.isSupported + ")" : "NOT SET (assign Material/MT Tileset)").Append("\n\n");
+
+        Dictionary<Material, int> counts = new Dictionary<Material, int>();
+        int noMaterial = 0;
+        Renderer[] all = Resources.FindObjectsOfTypeAll<Renderer>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            Renderer r = all[i];
+            if (r == null || r.gameObject.scene != scene || !(r is SpriteRenderer || r is TilemapRenderer)) continue;
+            Material[] mats = r.sharedMaterials;
+            if (mats == null || mats.Length == 0) { noMaterial++; continue; }
+            for (int k = 0; k < mats.Length; k++)
+            {
+                if (mats[k] == null) { noMaterial++; continue; }
+                int c; counts.TryGetValue(mats[k], out c); counts[mats[k]] = c + 1;
+            }
+        }
+
+        int broken = 0;
+        report.Append("Materials on sprites and tilemaps in '").Append(scene.name).Append("':\n");
+        foreach (KeyValuePair<Material, int> kv in counts)
+        {
+            bool bad = LooksBroken(kv.Key);
+            if (bad) broken += kv.Value;
+            report.Append(bad ? "  PINK  " : "  ok    ").Append(kv.Value).Append(" x ").Append(kv.Key.name).Append("  [shader: ").Append(kv.Key.shader != null ? kv.Key.shader.name : "none")
+                  .Append(kv.Key.shader != null && !kv.Key.shader.isSupported ? ", NOT SUPPORTED" : "").Append("]\n");
+        }
+        if (noMaterial > 0) report.Append("  ").Append(noMaterial).Append(" renderer slot(s) have no material at all\n");
+        report.Append('\n').Append(broken + noMaterial == 0 ? "Nothing here should render pink." : (broken + noMaterial) + " renderer slot(s) will render pink. Run Polarity Shift > Fix Pink Materials In Open Scene.");
+
+        Debug.Log("Polarity Shift rendering check:\n" + report);
+        EditorUtility.DisplayDialog("Polarity Shift - rendering", report.ToString(), "OK");
+    }
+
+    [MenuItem("Polarity Shift/Fix Pink Materials In Open Scene")]
+    public static void FixPinkMaterials()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        PolarityTileSet tileSet = Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName);
+        Material good = tileSet != null ? tileSet.spriteMaterial : null;
+        if (good == null)
+        {
+            EditorUtility.DisplayDialog("Polarity Shift", "Assets/Resources/PolarityTileSet.asset has no Sprite Material. Select it and drag Material/MT Tileset onto that slot, then run this again.", "OK");
+            return;
+        }
+
+        int fixedSlots = 0;
+        Renderer[] all = Resources.FindObjectsOfTypeAll<Renderer>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            Renderer r = all[i];
+            if (r == null || r.gameObject.scene != scene || !(r is SpriteRenderer || r is TilemapRenderer)) continue;
+            Material[] mats = r.sharedMaterials;
+            bool changed = false;
+            for (int k = 0; k < mats.Length; k++)
+            {
+                if (!LooksBroken(mats[k])) continue;
+                mats[k] = good;
+                changed = true;
+                fixedSlots++;
+            }
+            if (!changed) continue;
+            Undo.RecordObject(r, "Fix pink material");
+            r.sharedMaterials = mats;
+            EditorUtility.SetDirty(r);
+        }
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorUtility.DisplayDialog("Polarity Shift", fixedSlots + " material slot(s) now use " + good.name + ". Save the scene (Ctrl+S) to keep it.", "OK");
+    }
+
     // ------------------------------------------------------------ the checker
 
     [MenuItem("Polarity Shift/Check Open Scene")]
@@ -380,7 +477,9 @@ public static class PolarityRoomBuilder
             report.Append("Extra stage '").Append(all[i].Title).Append(all[i].mode == StageMode.Pvp ? "' is a PVP arena (the game is single player)." : "' is not one of the five rooms (Stage Select shows it as UNAVAILABLE).").Append('\n');
         }
 
-        if (Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName) == null) { problems++; report.Append("Assets/Resources/PolarityTileSet.asset is missing: room objects will draw as plain coloured shapes.\n"); }
+        PolarityTileSet checkedSet = Resources.Load<PolarityTileSet>(PolarityTileSet.ResourceName);
+        if (checkedSet == null) { problems++; report.Append("Assets/Resources/PolarityTileSet.asset is missing: room objects will draw as plain coloured shapes.\n"); }
+        else if (checkedSet.spriteMaterial == null) { problems++; report.Append("PolarityTileSet has no Sprite Material: assign Material/MT Tileset or the rooms may render pink.\n"); }
         if (PolarityFind.First<StageLauncher>() == null) { problems++; report.Append("There is no Stage Launcher in this scene.\n"); }
         if (PolarityFind.First<FloorController>() == null) { problems++; report.Append("There is no Floor Controller in this scene (LevelResults needs it).\n"); }
 
