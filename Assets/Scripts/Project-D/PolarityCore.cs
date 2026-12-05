@@ -187,13 +187,13 @@ public static class PolarityDamage
 {
     public const float InvulnerableSeconds = 1.0f;
 
-    private static readonly Dictionary<int, float> nextHit = new Dictionary<int, float>();
+    private static readonly Dictionary<CoopHealth, float> nextHit = new Dictionary<CoopHealth, float>();
 
     public static bool IsInvulnerable(CoopHealth player)
     {
         if (player == null) return true;
         float until;
-        return nextHit.TryGetValue(player.GetInstanceID(), out until) && Time.time < until;
+        return nextHit.TryGetValue(player, out until) && Time.time < until;
     }
 
     /// <summary>Returns true if the hit landed.</summary>
@@ -201,7 +201,7 @@ public static class PolarityDamage
     {
         if (player == null || !player.IsAlive || IsInvulnerable(player)) return false;
 
-        nextHit[player.GetInstanceID()] = Time.time + InvulnerableSeconds;
+        nextHit[player] = Time.time + InvulnerableSeconds;
         float amount = Mathf.Max(player.MaxHealth, 1f) * fractionOfMaxHealth * DifficultyRules.TrapDamageScale;
         player.ApplyDamage(amount);
         return true;

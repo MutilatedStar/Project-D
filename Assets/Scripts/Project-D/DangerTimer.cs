@@ -1,4 +1,5 @@
 using UnityEngine;
+using Ilumisoft.HealthSystem;
 
 /// <summary>
 /// THE DANGER COUNTDOWN: three minutes (DifficultyRules.DangerDelaySeconds) of real play on Hard, then DifficultyRules.SetDanger(true) turns
