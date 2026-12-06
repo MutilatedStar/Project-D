@@ -89,7 +89,7 @@ public class StageLauncher : MonoBehaviour
         if (showBanner && !pvpMatchShowsBanner)
         {
             StageBanner.Show(this, stage.Title, stage.mode == StageMode.Pvp ? "PVP ARENA" : "PUZZLE STAGE",
-                             stage.mode == StageMode.Pvp ? StageUi.Orange : StageUi.Blue, 1.8f);
+                             stage.mode == StageMode.Pvp ? StageUi.Orange : StageUi.Teal, 1.8f);
         }
     }
 

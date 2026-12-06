@@ -9,17 +9,18 @@ using UnityEngine.UI;
 /// highlights (the same amber the pause menu and electric floor use), and teal / blue / coral
 /// accents that stay the brightest things on screen.
 ///
-/// The menu controllers build their UI in code and keep their colors private, so this
-/// component works on top of them instead of replacing them. It does three things:
+/// The menu UI itself takes its colors from StageUi (Panel, Card, CardHot, Text...), which now
+/// holds the station palette, so this component only adds what StageUi cannot:
 ///   1. Camera:   solid station-void background.
 ///   2. Backdrop: steel plating + vignette + hazard strips on a canvas BEHIND the menu canvas.
-///   3. Recolor:  every UI Graphic (Image / Text / TextMeshPro) the controllers create is
-///                pushed through the station palette: neutrals follow a hull-to-ice ramp by
-///                brightness, saturated colors snap to the nearest accent by hue. Alpha is kept.
+///   3. Recolor:  OFF by default. A safety net for UI that does NOT read StageUi (a color typed
+///                straight into a controller): every Graphic is pushed through the station
+///                palette, neutrals along a hull-to-ice ramp by brightness, saturated colors to
+///                the nearest accent by hue. Do not leave it on for UI that already uses StageUi,
+///                or those colors get mapped a second time and drift.
 ///
-/// Add it to any scene with a menu (one empty GameObject). Untick "Recolor Ui" or
-/// "Add Backdrop" in the Inspector to turn a part off, or disable the component to see the
-/// original look again.
+/// Add it to any scene with a menu (one empty GameObject). Untick "Add Backdrop" or "Theme
+/// Camera" in the Inspector to turn a part off, or disable the component altogether.
 /// </summary>
 [DisallowMultipleComponent]
 public class PolarityMenuTheme : MonoBehaviour
@@ -27,7 +28,8 @@ public class PolarityMenuTheme : MonoBehaviour
     [Header("What to apply")]
     public bool themeCamera = true;
     public bool addBackdrop = true;
-    public bool recolorUi = true;
+    [Tooltip("Safety net only. Leave OFF while the menus take their colors from StageUi; switch ON if a panel or label still shows an old color.")]
+    public bool recolorUi = false;
 
     [Header("Station palette (sampled from the Puzzle scene tiles)")]
     public Color voidColor = new Color32(14, 18, 27, 255);       // #0E121B  deepest shadow

@@ -237,12 +237,13 @@ public class PauseController : MonoBehaviour
     [Tooltip("The simple black backdrop behind the menu (0 = none, 1 = fully black). Not fully black on purpose: the level shows through. " +
              "The rank screens use the same look (Level Results > Backdrop Opacity). The Lights Out screen stays fully black.")]
     [SerializeField, Range(0f, 1f)] private float dimAmount = ScreenDim.DefaultOpacity;
-    [SerializeField] private Color titlePlateColor = new Color(0.1f, 0.12f, 0.2f, 0.95f);
-    [SerializeField] private Color titleTextColor = new Color(1f, 0.93f, 0.8f, 1f);
-    [SerializeField] private Color buttonColor = new Color(0.16f, 0.16f, 0.18f, 1f);
-    [SerializeField] private Color buttonTextColor = new Color(0.75f, 0.75f, 0.78f, 1f);
-    [SerializeField] private Color selectedButtonColor = new Color(0.95f, 0.75f, 0.25f, 1f);
-    [SerializeField] private Color selectedTextColor = new Color(0.1f, 0.07f, 0.02f, 1f);
+    // Station palette (the same numbers as StageUi): blue hull plate, slate buttons, hazard amber for the selected row.
+    [SerializeField] private Color titlePlateColor = new Color(0.192f, 0.302f, 0.475f, 0.95f);
+    [SerializeField] private Color titleTextColor = new Color(0.910f, 0.933f, 0.973f, 1f);
+    [SerializeField] private Color buttonColor = new Color(0.165f, 0.196f, 0.259f, 1f);
+    [SerializeField] private Color buttonTextColor = new Color(0.660f, 0.720f, 0.820f, 1f);
+    [SerializeField] private Color selectedButtonColor = new Color(0.949f, 0.749f, 0.251f, 1f);
+    [SerializeField] private Color selectedTextColor = new Color(0.102f, 0.125f, 0.180f, 1f);
 
     // ------------------------------------------------------------ public / shared
 
@@ -1773,7 +1774,7 @@ public class PauseController : MonoBehaviour
 
         // Two lines when a controller is plugged in.
         TextMeshProUGUI hint = NewText("Hint", root, hintText, 30f, new Vector2(0f, -410f), new Vector2(1600f, 130f));
-        hint.color = new Color(1f, 1f, 1f, 0.55f);
+        hint.color = StageUi.TextDim;
         _hintLabel = hint;
     }
 

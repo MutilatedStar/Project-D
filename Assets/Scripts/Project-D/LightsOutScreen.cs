@@ -191,12 +191,13 @@ public class LightsOutScreen : MonoBehaviour
     [SerializeField] private int canvasSortingOrder = 600;
     [Tooltip("How far the black panel reaches past EVERY screen edge, in canvas units (the canvas is 1920 x 1080). It only has to hide the screen, so it is made far bigger than any screen or camera view.")]
     [SerializeField, Min(0f)] private float blackOverscan = 5000f;
-    [SerializeField] private Color titlePlateColor = new Color(0.35f, 0.06f, 0.06f, 0.95f);
-    [SerializeField] private Color titleTextColor = new Color(1f, 0.93f, 0.8f, 1f);
-    [SerializeField] private Color buttonColor = new Color(0.16f, 0.16f, 0.18f, 1f);
-    [SerializeField] private Color buttonTextColor = new Color(0.75f, 0.75f, 0.78f, 1f);
-    [SerializeField] private Color selectedButtonColor = new Color(0.95f, 0.75f, 0.25f, 1f);
-    [SerializeField] private Color selectedTextColor = new Color(0.1f, 0.07f, 0.02f, 1f);
+    // Station palette (the same numbers as StageUi). The banner stays a dark danger red, tinted toward the hull so it belongs with the rest.
+    [SerializeField] private Color titlePlateColor = new Color(0.30f, 0.10f, 0.13f, 0.95f);
+    [SerializeField] private Color titleTextColor = new Color(0.910f, 0.933f, 0.973f, 1f);
+    [SerializeField] private Color buttonColor = new Color(0.165f, 0.196f, 0.259f, 1f);
+    [SerializeField] private Color buttonTextColor = new Color(0.660f, 0.720f, 0.820f, 1f);
+    [SerializeField] private Color selectedButtonColor = new Color(0.949f, 0.749f, 0.251f, 1f);
+    [SerializeField] private Color selectedTextColor = new Color(0.102f, 0.125f, 0.180f, 1f);
 
     // ------------------------------------------------------------ public / shared
 
@@ -1267,7 +1268,7 @@ public class LightsOutScreen : MonoBehaviour
 
         TextMeshProUGUI hint = NewText("Hint", menu, hintText, 30f, new Vector2(0f, -350f), new Vector2(1400f, 110f));   // two lines when a controller is plugged in
         _hintLabel = hint;
-        hint.color = new Color(1f, 1f, 1f, 0.55f);
+        hint.color = StageUi.TextDim;
 
         SetSelected(0);
     }

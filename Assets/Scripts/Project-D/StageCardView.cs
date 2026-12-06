@@ -31,7 +31,7 @@ public class StageCardView : MonoBehaviour
     [Tooltip("The stage's name.")]
     public TMP_Text nameLabel;
     [Tooltip("The colour the picture area has when the stage has no thumbnail.")]
-    public Color noPictureColor = new Color(0.06f, 0.08f, 0.13f, 1f);
+    public Color noPictureColor = new Color(0.102f, 0.125f, 0.180f, 1f);   // hull dark
 
     [Header("Best rank (filled in from the saved records)")]
     [Tooltip("The round badge in the corner: the best rank letter. Switched off on cards that have no rank (PVP arenas).")]
@@ -83,12 +83,12 @@ public class StageCardView : MonoBehaviour
         if (rankLetter != null)
         {
             rankLetter.text = RankCalc.Letter(rank);
-            rankLetter.color = has ? new Color(0.05f, 0.06f, 0.10f, 1f) : StageUi.TextDim;
+            rankLetter.color = has ? StageUi.Void : StageUi.TextDim;
         }
         if (rankBadge != null)
         {
             Color c = RankCalc.ColorOf(rank);
-            rankBadge.color = has ? c : new Color(0.16f, 0.20f, 0.30f, 1f);
+            rankBadge.color = has ? c : StageUi.CardHot;
         }
 
         if (recordLabel != null)
@@ -134,7 +134,7 @@ public class StageCardView : MonoBehaviour
         // The strip sits along the bottom of the picture area (the picture ends where the name starts, about a fifth of the way up).
         if (recordStrip == null)
         {
-            recordStrip = StageUi.Img("Record Strip", root, new Color(0f, 0f, 0f, 0.55f));
+            recordStrip = StageUi.Img("Record Strip", root, StageUi.SoftBlack);
             RectTransform sr = recordStrip.rectTransform;
             sr.anchorMin = new Vector2(0f, 0.22f);
             sr.anchorMax = new Vector2(1f, 0.22f);
@@ -159,7 +159,7 @@ public class StageCardView : MonoBehaviour
 
         if (rankBadge == null)
         {
-            rankBadge = StageUi.Img("Rank Badge", root, new Color(0.16f, 0.20f, 0.30f, 1f), StageUi.Rounded, true);
+            rankBadge = StageUi.Img("Rank Badge", root, StageUi.CardHot, StageUi.Rounded, true);
             RectTransform br = rankBadge.rectTransform;
             br.anchorMin = new Vector2(1f, 1f);
             br.anchorMax = new Vector2(1f, 1f);

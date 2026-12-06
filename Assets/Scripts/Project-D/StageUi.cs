@@ -11,21 +11,36 @@ using TMPro;
 /// </summary>
 public static class StageUi
 {
-    // ------------------------------------------------------------ palette (blue = Player 1, orange = Player 2)
+    // ------------------------------------------------------------ palette
+    //
+    // The research-station look of the Puzzle scene: the steel and slate of the Pixel Sci-Fi floor and wall tiles, hazard amber (the electric
+    // floor, the selected row in the pause menu) and a few bright accents. Every screen built in code reads its colours from here, so changing
+    // a number here restyles the main menu, level select, banners and result screens together. Blue = Player 1, orange = Player 2.
 
-    public static readonly Color Panel   = new Color(0.06f, 0.08f, 0.14f, 0.94f);
-    public static readonly Color Card    = new Color(0.11f, 0.14f, 0.22f, 1f);
-    public static readonly Color CardHot = new Color(0.19f, 0.25f, 0.38f, 1f);
-    public static readonly Color Blue    = new Color(0.30f, 0.60f, 1.00f, 1f);
-    public static readonly Color Orange  = new Color(1.00f, 0.62f, 0.20f, 1f);
-    public static readonly Color Violet  = new Color(0.66f, 0.50f, 1.00f, 1f);
-    public static readonly Color Green   = new Color(0.35f, 0.85f, 0.55f, 1f);
-    public static readonly Color Red     = new Color(1.00f, 0.36f, 0.36f, 1f);
-    public static readonly Color Text    = new Color(0.94f, 0.96f, 1.00f, 1f);
-    public static readonly Color TextDim = new Color(0.62f, 0.69f, 0.82f, 1f);
+    // Station hull, darkest to lightest.
+    public static readonly Color Void     = new Color(0.055f, 0.071f, 0.106f, 1f);   // #0E121B  deepest shadow, behind everything
+    public static readonly Color HullDark = new Color(0.102f, 0.125f, 0.180f, 1f);   // #1A202E  floor shadow
+    public static readonly Color HullBlue = new Color(0.192f, 0.302f, 0.475f, 1f);   // #314D79  the Puzzle camera's background colour
 
-    /// <summary>Soft black plate behind text that sits right on the game view (the PVP score, the stage / round banners). The 4th number is the opacity: lower = more see-through.</summary>
-    public static readonly Color SoftBlack = new Color(0f, 0f, 0f, 0.55f);
+    // Accents.
+    public static readonly Color Amber       = new Color(0.949f, 0.749f, 0.251f, 1f);   // #F2BF40  hazard / selected
+    public static readonly Color DarkOnAmber = new Color(0.102f, 0.125f, 0.180f, 1f);   // text that sits on Amber
+    public static readonly Color Teal        = new Color(0.243f, 0.902f, 0.816f, 1f);   // #3EE6D0  energy core / terminals
+
+    // What the screens actually use.
+    public static readonly Color Panel   = new Color(0.055f, 0.071f, 0.106f, 0.94f);   // big plate behind a page
+    public static readonly Color Card    = new Color(0.165f, 0.196f, 0.259f, 1f);      // #2A3242  buttons and cards
+    public static readonly Color CardHot = new Color(0.227f, 0.329f, 0.533f, 1f);      // #3A5488  the lit button / card (blue plate from the tileset)
+    public static readonly Color Blue    = new Color(0.290f, 0.565f, 1.000f, 1f);      // #4A90FF  polarity blue, Player 1
+    public static readonly Color Orange  = new Color(1.000f, 0.620f, 0.200f, 1f);      // Player 2
+    public static readonly Color Violet  = new Color(0.660f, 0.500f, 1.000f, 1f);
+    public static readonly Color Green   = new Color(0.243f, 0.902f, 0.816f, 1f);      // "good" is station teal now (same as Teal)
+    public static readonly Color Red     = new Color(1.000f, 0.420f, 0.420f, 1f);      // #FF6B6B  polarity red / danger
+    public static readonly Color Text    = new Color(0.910f, 0.933f, 0.973f, 1f);      // #E8EEF8  ice white
+    public static readonly Color TextDim = new Color(0.660f, 0.720f, 0.820f, 1f);      // steel, for secondary text
+
+    /// <summary>Soft plate behind text that sits right on the game view (the PVP score, the stage / round banners). The 4th number is the opacity: lower = more see-through.</summary>
+    public static readonly Color SoftBlack = new Color(0.055f, 0.071f, 0.106f, 0.62f);
 
     // ------------------------------------------------------------ sprites
 
