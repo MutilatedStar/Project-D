@@ -2,18 +2,18 @@ using UnityEngine;
 using Ilumisoft.HealthSystem;
 
 /// <summary>
-/// One arrow in flight, created by an ArrowTrap. It moves in a straight line and checks the path it is about to cover each frame with a ray, so it can't skip
+/// One arrow in flight, created by a PolarityArrowTrap. It moves in a straight line and checks the path it is about to cover each frame with a ray, so it can't skip
 /// through a thin collider at speed. The first solid thing it meets ends it: the robot (damage), or a wall / door / crate (nothing). It also times out.
 /// </summary>
 public class ArrowProjectile : MonoBehaviour
 {
     private static readonly RaycastHit2D[] hits = new RaycastHit2D[8];
 
-    private ArrowTrap owner;
+    private PolarityArrowTrap owner;
     private Vector2 dir;
     private float speed, damageFraction, life = 8f;
 
-    public void Launch(ArrowTrap from, Vector2 direction, float arrowSpeed, float damage)
+    public void Launch(PolarityArrowTrap from, Vector2 direction, float arrowSpeed, float damage)
     {
         owner = from;
         dir = direction;

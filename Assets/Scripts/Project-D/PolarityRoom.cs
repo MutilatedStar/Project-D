@@ -511,7 +511,7 @@ public class PolarityRoom : MonoBehaviour
     private void BuildArrowTrap(Transform root, char c, Vector2 pos)
     {
         Vector2 dir = c == '>' ? Vector2.right : c == '<' ? Vector2.left : c == '^' ? Vector2.up : Vector2.down;
-        Spawn<ArrowTrap>(root, "Arrow Trap", pos).Setup(dir);
+        Spawn<PolarityArrowTrap>(root, "Arrow Trap", pos).Setup(dir);
     }
 
     private void BuildCrate(Transform root, Vector2 pos)
