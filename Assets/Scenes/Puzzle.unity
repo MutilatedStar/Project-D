@@ -29071,6 +29071,7 @@ GameObject:
   - component: {fileID: 730113311}
   - component: {fileID: 730113316}
   - component: {fileID: 730113317}
+  - component: {fileID: 7400000001}
   m_Layer: 0
   m_Name: Player 1
   m_TagString: MainCamera
@@ -29214,7 +29215,7 @@ Transform:
   m_GameObject: {fileID: 730113309}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -17.44, y: -0.41, z: -10}
+  m_LocalPosition: {x: -17.45, y: -0.83012897, z: -10}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -52270,7 +52271,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageLauncher
   placePlayers: 1
   showBanner: 1
-  testStageId: intake-bay
+  testStageId: 
   pvpWhenNoStage: 0
 --- !u!114 &7000000004
 MonoBehaviour:
@@ -142256,3 +142257,19 @@ MonoBehaviour:
   shimmerAmount: 0.12
   sortingLayer: 
   orderInLayer: 5
+--- !u!114 &7400000001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 730113309}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e1dd0f440f57ca85759d7e7973877f3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PsCameraLock
+  playerNumber: 1
+  offset: {x: 0, y: 0}
+  smoothTime: 0
+  keepCameraZ: 1
