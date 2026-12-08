@@ -1,0 +1,26 @@
+POLARITY SHIFT ROOMS - PAINTABILITY COMPATIBILITY FIX
+
+The Polarity Shift Rooms palette now uses Unity's built-in Tile type for tiles that were
+previously AnimatedTile assets from Unity.2D.Tilemap.Extras:
+- Torch Flame
+- Heal Tile
+- Lava Fire Hazard
+- Water Hazard
+- Electric Floor
+- Spike Trap Hazard
+- Gem Pickup (added to the palette)
+
+The fallback tiles keep the exact names used by the room gameplay logic and use the first
+frame of the original artwork. This removes the Tilemap Extras dependency from the palette
+brush itself, so the tiles can be painted even if that package is missing or unavailable.
+
+Tradeoff: fallback tiles are static (they do not animate). The original animated tile assets
+were left untouched and remain in their original folders. Existing scene references continue
+to point at those original assets; newly painted fallback tiles use the matching names so the
+room scripts can still identify their effects by tile name.
+
+Use the palette at:
+Tile Palette/01_Palettes/Polarity Shift Rooms.prefab
+
+Import this archive into the same Unity project's Assets folder, allowing Unity to import the
+new Compatibility_Static assets before opening the Tile Palette window.
