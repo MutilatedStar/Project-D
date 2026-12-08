@@ -7,7 +7,7 @@ ScriptedImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-  script: {instanceID: 0}
+  script: {fileID: 11500000, guid: fdeb3f88d08262349a273cebdd343d57, type: 3}
   paletteGridFoldout: 1
   textureSourcesFoldout: 1
   spriteAtlasSettingsFoldout: 0

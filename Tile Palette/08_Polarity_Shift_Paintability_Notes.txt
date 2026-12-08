@@ -1,0 +1,14 @@
+POLARITY SHIFT ROOMS - SCENE-ALIGNED PAINTABILITY REMAP
+
+Polarity Shift Rooms now references built-in Unity Tile assets for Torch Flame,
+Heal Tile, Lava Fire Hazard, Water Hazard, Electric Floor, and Spike Trap Hazard.
+Gem Pickup is also included as an additional paintable palette entry.
+
+The original AnimatedTile assets remain unchanged in their original folders. The
+compatibility tiles use the first sprite from each original animation strip, so the
+compatibility versions are static while the original animation assets remain available.
+
+The Puzzle scene was remapped to the same static compatibility assets. Its Tilemap
+sprite-cache tables were also rebuilt for the remapped cells: affected cells now point
+to the compatibility tile's actual sprite, and sprite reference counts are recalculated.
+This is intended to prevent Unity from discarding cells when the scene is loaded or saved.

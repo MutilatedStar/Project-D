@@ -1,0 +1,29 @@
+POLARITY SHIFT / TITLE MAKER — SCENE-COMPATIBLE PAINTABILITY FIX
+
+WHAT CHANGED
+- Original AnimatedTile assets are preserved unchanged in their original folders and retain their original GUIDs.
+- Separate built-in Unity Tile compatibility assets are provided in 02_Tiles_Ready_To_Paint/Compatibility_Static.
+- Polarity Shift Rooms and Title Maker palettes now reference the compatibility tiles for the affected hazard/healing assets.
+- The Puzzle scene's Tilemap asset references point to the compatibility assets.
+- The scene and both palettes also have their Tilemap sprite-cache indices updated to the compatibility tiles' actual first-frame sprites. Sprite-array reference counts are recalculated for the remapped cells.
+- The 12,158 serialized scene cell records and their coordinates are preserved.
+
+ANIMATION TRADEOFF
+The compatibility tiles are static first-frame versions. The original animated assets remain untouched as backups.
+
+INSTALL
+1. Close Unity.
+2. Back up Assets/Tile Palette and Assets/Scenes/Puzzle.unity.
+3. Extract this archive into the project's Assets folder and allow files to overwrite. Keep the rest of the Assets folder.
+4. Confirm Assets/Scenes/Puzzle.unity is the scene from this archive. Keep the existing Assets/Scenes/Puzzle.unity.meta file.
+5. Reopen Unity and wait for import to finish before opening Puzzle.unity.
+6. Open Window > 2D > Tile Palette, select Polarity Shift Rooms, and paint onto the correct active Tilemap (for hazards, generally the room's Traps Tilemap).
+
+VERIFICATION
+- All remapped GUIDs resolve to the included compatibility Tile assets.
+- Tile indices and sprite indices are within the corresponding serialized arrays.
+- Sprite-array reference counts match the cell sprite indices in the affected scene/palette Tilemaps.
+- The scene retains the same 12,158 serialized tile-cell records.
+- The ZIP passed an integrity test.
+
+Unity Editor runtime testing was not available here; confirm by opening the scene and checking the Console.
