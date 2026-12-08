@@ -10,11 +10,12 @@ using Ilumisoft.HealthSystem;
 /// ONE POLARITY SHIFT ROOM. Put it on the same object as that room's StageDefinition (the Polarity Shift > Build Rooms tool does this for all five).
 /// The stage system stays in charge of the room list, the stage-select cards, the spawn point and the saved ranks; this adds what a room needs to PLAY:
 ///
-///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): crates, plates, the barrier door,
-///             core, hatch, charger, electric floor, arrow traps and the bevelled wall corners, drawn with the Tile Palette sprites (PolarityTileSet).
-///             The FLOOR AND WALLS are painted Tilemaps in the scene (a "Grid" child of the room object, with "Floor" and "Walls" tilemaps, made from the Tile Palette).
+///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): crates,
+///             core, charger, electric floor, arrow traps and the bevelled wall corners, drawn with the Tile Palette sprites (PolarityTileSet).
+///             The FLOOR AND WALLS are painted Tilemaps in the scene (a "Grid" child of the room object, with "Background" (ground) and "Walls" tilemaps, made from the Tile Palette).
 ///             At start the walls are merged into one smooth composite collider so crates never snag on tile seams.
 ///             If a room has no painted Grid, it draws its own floor and walls from the same map instead, so it still works.
+///             The SPAWN, EXIT HATCH, BARRIER DOORS and PRESSURE PLATES are not on the map: they are markers set on the room's Stage Definition.
 ///             The other rooms stay empty.
 ///   WIRE      It gives the robot the magnetic pulse and the battery drain (HealthDrain), opens the HUD, and switches the old chasing-foe spawner OFF
 ///             (Polarity Shift has no chasing enemies; hazards are fixed).
@@ -337,10 +338,7 @@ public class PolarityRoom : MonoBehaviour
         CompositeCollider2D composite = wallRoot.AddComponent<CompositeCollider2D>();
         composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
 
-        List<PressurePlate> plates = new List<PressurePlate>();
-        BarrierDoor door = null;
-        GameObject doorObject = null;
-        StartWorld = Cell(1, 1);
+        StartWorld = stage != null && stage.player1Spawn != null ? (Vector2)stage.player1Spawn.position : Cell(1, 1);
 
         for (int y = 0; y < gridH; y++)
         {
@@ -367,20 +365,8 @@ public class PolarityRoom : MonoBehaviour
 
                 switch (c)
                 {
-                    case 'P': StartWorld = pos; break;
                     case 'C': BuildCrate(root, pos); break;
-                    case 'T': plates.Add(BuildPlate(root, pos)); break;
-                    case 'D':
-                        if (door == null)
-                        {
-                            doorObject = new GameObject("Barrier Door");
-                            doorObject.transform.SetParent(root, false);
-                            door = doorObject.AddComponent<BarrierDoor>();
-                        }
-                        door.AddCell(pos);
-                        break;
                     case 'K': Spawn<EnergyCore>(root, "Energy Core", pos); CoreCount++; break;
-                    case 'X': Spawn<ExitHatch>(root, "Exit Hatch", pos).Setup(this); break;
                     case 'S': Spawn<ChargingStation>(root, "Charging Station", pos); break;
                     case 'E': Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
                     case 'e': Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
@@ -388,7 +374,7 @@ public class PolarityRoom : MonoBehaviour
             }
         }
 
-        if (door != null) door.Setup(plates, true);
+        BuildStageObjects(root);
         composite.GenerateGeometry();
     }
 
@@ -400,12 +386,54 @@ public class PolarityRoom : MonoBehaviour
         return go.AddComponent<T>();
     }
 
-    private PressurePlate BuildPlate(Transform root, Vector2 pos)
+    // The exit hatch, barrier doors and pressure plates, placed where the markers on this room's Stage Definition are.
+    private void BuildStageObjects(Transform root)
     {
-        return Spawn<PressurePlate>(root, "Pressure Plate", pos);
+        if (stage == null)
+        {
+            Debug.LogWarning("PolarityRoom '" + name + "': there is no Stage Definition on this object, so it has no exit hatch or doors.", this);
+            return;
+        }
+
+        if (stage.exitHatch != null) Spawn<ExitHatch>(root, "Exit Hatch", stage.exitHatch.position).Setup(this, stage.exitHatchRadius);
+        else Debug.LogWarning("PolarityRoom '" + name + "': no Exit Hatch on its Stage Definition, so the room can't be finished.", this);
+
+        // A plate marker listed on two doors still makes only one plate.
+        Dictionary<Transform, PressurePlate> built = new Dictionary<Transform, PressurePlate>();
+
+        for (int i = 0; i < stage.doors.Count; i++)
+        {
+            StageDoor setup = stage.doors[i];
+            if (setup == null) continue;
+
+            List<PressurePlate> doorPlates = new List<PressurePlate>();
+            foreach (Transform marker in setup.plates)
+            {
+                if (marker == null) continue;
+                PressurePlate plate;
+                if (!built.TryGetValue(marker, out plate))
+                {
+                    plate = Spawn<PressurePlate>(root, "Pressure Plate", marker.position);
+                    built.Add(marker, plate);
+                }
+                doorPlates.Add(plate);
+            }
+
+            BarrierDoor door = null;
+            foreach (Transform block in setup.doorBlocks)
+            {
+                if (block == null) continue;
+                if (door == null) door = Spawn<BarrierDoor>(root, "Barrier Door", block.position);
+                door.AddCell(block.position);
+            }
+
+            if (door == null) continue;
+            door.Setup(doorPlates, setup.latchOpen);
+            if (doorPlates.Count == 0) Debug.LogWarning("PolarityRoom '" + name + "': '" + setup.label + "' has no pressure plates, so it never opens.", this);
+        }
     }
 
-    // Palette floor: mostly the plain dark panel, with the two shaded panels now and then (the same pick the painted Floor tilemap uses).
+    // Palette floor: mostly the plain dark panel, with the two shaded panels now and then (the same pick the painted floor uses).
     private static Sprite FloorSprite(PolarityTileSet t, int x, int y)
     {
         int h = (x * 7 + y * 13) & 7;
@@ -426,7 +454,7 @@ public class PolarityRoom : MonoBehaviour
         PolarityArt.Make(root, "Floor", PolarityArt.Square, c, PolarityArt.OrderFloor, pos, new Vector2(0.98f, 0.98f));
     }
 
-    // The room's painted Tilemaps: take the sprite material from the Floor tilemap (so room objects are lit like it), and merge the Walls tilemap's
+    // The room's painted Tilemaps: take the sprite material from the Background tilemap (so room objects are lit like it), and merge the Walls tilemap's
     // colliders into one composite so a crate sliding along a wall never catches on a seam between two tiles.
     private void PreparePaintedGrid()
     {
@@ -441,10 +469,10 @@ public class PolarityRoom : MonoBehaviour
             Debug.LogWarning("PolarityTileSet has no Sprite Material assigned. If the rooms look pink, assign Material/MT Tileset to Assets/Resources/PolarityTileSet.asset.", this);
         }
 
-        Transform floor = paintedGrid.Find("Floor");
-        if (floor != null)
+        Transform ground = paintedGrid.Find("Background");
+        if (ground != null)
         {
-            TilemapRenderer fr = floor.GetComponent<TilemapRenderer>();
+            TilemapRenderer fr = ground.GetComponent<TilemapRenderer>();
             if (fr != null)
             {
                 if (forced != null) fr.sharedMaterial = forced;

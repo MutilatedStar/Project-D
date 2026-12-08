@@ -10,13 +10,17 @@ using Ilumisoft.HealthSystem;
 /// </summary>
 public class ExitHatch : MonoBehaviour
 {
-    [SerializeField, Min(0.1f)] private float triggerRadius = 0.55f;
-
     private PolarityRoom room;
     private SpriteRenderer ring, plate;
     private float reminderUntil;
+    private float triggerRadius = 0.55f;
 
-    public void Setup(PolarityRoom owner) { room = owner; }
+    /// <summary>Position and radius come from the room's Stage Definition.</summary>
+    public void Setup(PolarityRoom owner, float radius)
+    {
+        room = owner;
+        triggerRadius = radius;
+    }
 
     public bool IsUnlocked
     {

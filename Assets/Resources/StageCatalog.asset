@@ -19,28 +19,28 @@ MonoBehaviour:
     mode: 0
     order: 1
     thumbnail: {fileID: 21300000, guid: 5d89780bc95f754e4fedc1a458894ff6, type: 3}
-    description: 'Switch polarity, fire the pulse, and move the crate onto the plate. That opens the door. Take the core, then reach the hatch. Side hall, the Flooded Dock - cross the water by the raised bridge or hop the stepping stones, climb the terraces, and stand on a green pad to recharge.'
+    description: Switch polarity, fire the pulse, and move the crate onto the plate. That opens the door. Take the core, then reach the hatch. Side hall, the Flooded Dock - cross the water by the raised bridge or hop the stepping stones, climb the terraces, and stand on a green pad to recharge.
   - id: cable-run
     displayName: Cable Run
     mode: 0
     order: 2
     thumbnail: {fileID: 21300000, guid: 21d4d88e559f3c1f5a9b609a1289d80b, type: 3}
-    description: 'The electric floor hurts the robot, not the crate. Pulse the crate across it onto the plate - the robot never has to cross. Side hall, the Live Cable Gallery - four cable lanes switch on and off, so time your crossing, or take the catwalk above and keep moving over the crumbling planks.'
+    description: The electric floor hurts the robot, not the crate. Pulse the crate across it onto the plate - the robot never has to cross. Side hall, the Live Cable Gallery - four cable lanes switch on and off, so time your crossing, or take the catwalk above and keep moving over the crumbling planks.
   - id: pillar-hall
     displayName: Pillar Hall
     mode: 0
     order: 3
     thumbnail: {fileID: 21300000, guid: e50718ddec90b9643070293dcf2c1155, type: 3}
-    description: 'The pillar blocks a straight push. Send the crate along the upper lane, walk around, then pull it into the alcove onto the plate. Side hall, the Furnace Gallery - walk the ring around the lava lake, cross the gantry, dodge the flame vents, or risk the planks over the chasm. The fountain recharges you fully, once.'
+    description: The pillar blocks a straight push. Send the crate along the upper lane, walk around, then pull it into the alcove onto the plate. Side hall, the Furnace Gallery - walk the ring around the lava lake, cross the gantry, dodge the flame vents, or risk the planks over the chasm. The fountain recharges you fully, once.
   - id: live-wire-junction
     displayName: Live Wire Junction
     mode: 0
     order: 4
     thumbnail: {fileID: 21300000, guid: 4e2cc8e3dbd4e585064b239f50b1c392, type: 3}
-    description: 'Send the crate down the live lane. Mind the arrows and the pulsing strip in front of the core, and recharge when you are low. Side hall, the Junction Walkways - a plus shaped walkway over a bottomless pit. Rail drones sweep across it, so jump them, and the hub floor switches between halves.'
+    description: Send the crate down the live lane. Mind the arrows and the pulsing strip in front of the core, and recharge when you are low. Side hall, the Junction Walkways - a plus shaped walkway over a bottomless pit. Rail drones sweep across it, so jump them, and the hub floor switches between halves.
   - id: reactor-core
     displayName: Reactor Core
     mode: 0
     order: 5
     thumbnail: {fileID: 21300000, guid: 4b2cc8645ce87d3ebbb514148f90341f, type: 3}
-    description: 'Both plates must be held down at once. Stand where you move one crate without sending the other off course. Side hall, the Reactor Vault - a coolant moat, a deck with lava corners and a raised core. Bridges, switching plates, flame vents and drones, with pads and a fountain to recharge.'
+    description: Both plates must be held down at once. Stand where you move one crate without sending the other off course. Side hall, the Reactor Vault - a coolant moat, a deck with lava corners and a raised core. Bridges, switching plates, flame vents and drones, with pads and a fountain to recharge.
