@@ -47004,25 +47004,25 @@ MonoBehaviour:
   - name: Ground (Background)
     tilemaps:
     - {fileID: 573331462}
-    - {fileID: 7300000002}
-    - {fileID: 7300000057}
-    - {fileID: 7300000134}
+    - {fileID: 0}
+    - {fileID: 0}
+    - {fileID: 0}
     - {fileID: 7300000204}
     - {fileID: 7300000285}
   - name: Level 1 (Middleground)
     tilemaps:
     - {fileID: 968339712}
     - {fileID: 7300000007}
-    - {fileID: 7300000062}
-    - {fileID: 7300000139}
+    - {fileID: 0}
+    - {fileID: 0}
     - {fileID: 7300000209}
     - {fileID: 7300000290}
   - name: Level 2 (Foreground)
     tilemaps:
     - {fileID: 1223029618}
     - {fileID: 7300000016}
-    - {fileID: 7300000071}
-    - {fileID: 7300000148}
+    - {fileID: 0}
+    - {fileID: 0}
     - {fileID: 7300000218}
     - {fileID: 7300000299}
   followGlobalAngle: 1
@@ -49740,124 +49740,6 @@ MonoBehaviour:
   legacyText: {fileID: 0}
   format: 'Score: {0}'
   sharedFormat: 'Team Score: {0}'
---- !u!1 &1436131600
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1436131602}
-  - component: {fileID: 1436131601}
-  m_Layer: 0
-  m_Name: HazardTileFx
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1436131601
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1436131600}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 71d987eae440c334ab58e6ddda00d36e, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HazardTileFx
-  effectsEnabled: 1
-  glowEnabled: 1
-  particlesEnabled: 1
-  soundEnabled: 1
-  glowOverCharacters: 1
-  lava:
-    enabled: 1
-    glow: 1
-    glowColour: {r: 1, g: 0.4, b: 0.06, a: 1}
-    glowHighlight: {r: 1, g: 0.8, b: 0.3, a: 1}
-    glowOpacity: 0.7
-    glowAlways: 0
-    glowPulse: 0.35
-    glowPulseSeconds: 3.5
-    ambientLevel: 2
-    walkingLevel: 2
-    fallbackColour: {r: 1, g: 0.5, b: 0.1, a: 1}
-    sound: 1
-    stepClips: []
-    splashClips: []
-    volume: {x: 0.6, y: 0.9}
-    pitch: {x: 0.92, y: 1.08}
-  water:
-    enabled: 1
-    glow: 1
-    glowColour: {r: 0.35, g: 0.75, b: 1, a: 1}
-    glowHighlight: {r: 0.85, g: 0.98, b: 1, a: 1}
-    glowOpacity: 0.8
-    glowAlways: 0
-    glowPulse: 0.35
-    glowPulseSeconds: 3.5
-    ambientLevel: 2
-    walkingLevel: 2
-    fallbackColour: {r: 0.5, g: 0.8, b: 1, a: 1}
-    sound: 1
-    stepClips: []
-    splashClips: []
-    volume: {x: 0.6, y: 0.9}
-    pitch: {x: 0.92, y: 1.08}
-  shaderGlow: 0
-  glowMode: 0
-  glowOpacityAll: 1
-  glowBands: 0
-  glowBleed: 1
-  glowOnlyOverTiles: 1
-  glowEdgeSoftness: 0.35
-  glowTexelsPerTile: 8
-  glowOffset: {x: 0, y: 0}
-  glowShader: {fileID: 0}
-  pixelsPerUnit: 32
-  maxPieces: 96
-  pieceSizePixels: {x: 1.5, y: 3}
-  hopDistancePixels: {x: 8, y: 22}
-  hopHeightPixels: {x: 6, y: 16}
-  fadeStartsAt: 0.55
-  ambientSecondsBetween: {x: 0.6, y: 2}
-  ambientHopSeconds: {x: 0.35, y: 0.7}
-  stepPieces: {x: 3, y: 5}
-  splashPieces: {x: 8, y: 12}
-  walkingHopSeconds: {x: 0.25, y: 0.5}
-  stepDistance: 0.5
-  minStepSeconds: 0.12
-  spatialBlend: 0
-  mixerGroup: {fileID: 0}
-  wallTilemaps: []
-  wallMask:
-    serializedVersion: 2
-    m_Bits: 0
-  wallPadding: 0.1
-  sortingOrdersAbovePlayers: 2
-  logSetup: 1
-  fallbackLavaName: lava
-  fallbackWaterName: water
-  rescanSeconds: 1
---- !u!4 &1436131602
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1436131600}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 473.8758, y: 622.6237, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1469939627
 GameObject:
   m_ObjectHideFlags: 0
@@ -51349,6 +51231,12 @@ MonoBehaviour:
     - {fileID: 131046132}
     plates:
     - {fileID: 584306552}
+    latchOpen: 1
+  - label: Door 2
+    doorBlocks:
+    - {fileID: 0}
+    plates:
+    - {fileID: 0}
     latchOpen: 1
 --- !u!114 &7100000014
 MonoBehaviour:
@@ -70402,7 +70290,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7300000029}
   m_Layer: 0
-  m_Name: Lights
+  m_Name: Light Lane Gap 2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -142378,7 +142266,6 @@ SceneRoots:
   - {fileID: 1753500269}
   - {fileID: 404093348}
   - {fileID: 1836249735}
-  - {fileID: 1436131602}
   - {fileID: 583790711}
   - {fileID: 1469939629}
   - {fileID: 1619411944}

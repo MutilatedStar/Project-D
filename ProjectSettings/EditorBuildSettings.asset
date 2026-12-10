@@ -6,15 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/_Recovery/LevelSelect.unity
-    guid: c1ead893815e42c3b3d6ba5bea61b932
+    path: Assets/Scenes/Mainmenu.unity
+    guid: 4afe7360c40f59543a07be6cc6099208
   - enabled: 1
     path: Assets/Scenes/LevelSelect.unity
-    guid: 2dd65de6973719b4d944109df01563c8
+    guid: 247439baa8f62ba43a8b748ea8f9169d
   - enabled: 1
-    path: Assets/_Recovery/Mainmenu.unity
-    guid: 61e835c2fa14a0748b21615d9d09e7e7
-  - enabled: 1
-    path: Assets/_Recovery/Puzzle.unity
-    guid: 03a3893b01230754894f9c7161b6e5e2
+    path: Assets/Scenes/Puzzle.unity
+    guid: 24e13ad87992b8b4aaa7487d616784ad
   m_configObjects: {}
