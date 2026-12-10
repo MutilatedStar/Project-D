@@ -35,6 +35,9 @@ public class PolarityRoom : MonoBehaviour
 
     [SerializeField, Range(1, 5)] private int roomNumber = 1;
 
+    // ExitHatch.Setup takes the trigger radius. The hatch's built-in value was 0.55, so rooms built from the layout letters keep exactly that.
+    private const float HatchTriggerRadius = 0.55f;
+
     public int RoomNumber { get { return roomNumber; } }
     public string RoomName { get { return layout != null ? layout.Name : name; } }
     public string Objective { get { return layout != null ? layout.Objective : ""; } }
@@ -381,7 +384,7 @@ public class PolarityRoom : MonoBehaviour
                         door.AddCell(pos);
                         break;
                     case 'K': Spawn<EnergyCore>(root, "Energy Core", pos); CoreCount++; break;
-                    case 'X': Spawn<ExitHatch>(root, "Exit Hatch", pos).Setup(this); break;
+                    case 'X': Spawn<ExitHatch>(root, "Exit Hatch", pos).Setup(this, HatchTriggerRadius); break;
                     case 'S': Spawn<ChargingStation>(root, "Charging Station", pos); break;
                     case 'E': Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
                     case 'e': Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
