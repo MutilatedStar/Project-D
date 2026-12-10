@@ -2,15 +2,16 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// TILE NAME HELPER (used by FloorManager; nothing to add to a scene).
+/// TILE NAME HELPER (used by FloorManager and FloorController; nothing to add to a scene).
 ///
-/// FloorManager finds lava, water and electricity by looking for a word in the name of the tile under a player, or in the name of the sprite
-/// that tile shows. The rule is: capitals, spaces, dashes and underscores don't matter, so "lava" is found in "Lava-16px_strip12_3".
+/// FloorManager finds lava, water and spikes, and FloorController finds the healing fountain and heal tiles, by looking for a word in the name of
+/// the tile under a player, or in the name of the sprite that tile shows. The rule is: only letters and digits count, and capitals don't matter,
+/// so "lava" is found in "Lava-16px_strip12_3" and "Healing Fountain" equals "healing_fountain".
 ///
 /// That check runs every frame for every player, so the cleaned-up names are remembered here instead of being rebuilt each time
 /// (building a new string every frame is what makes the garbage collector hitch).
 ///
-///   Normalize(text)            the cleaned-up text: lower case, with spaces, dashes and underscores removed. Null becomes "".
+///   Normalize(text)            the cleaned-up text: lower case, letters and digits only. Null becomes "".
 ///   NormalizeWanted(text)      the same, for the words you type in the Inspector (lava / water / electric names). Remembered.
 ///   NormalizedName(asset)      the cleaned-up name of a tile or a sprite (or any Unity asset). Remembered. Null becomes "".
 ///   Clear()                    forgets everything; only needed if you rename an asset while the game is running.
@@ -23,7 +24,7 @@ public static class TileNameCache
     private static readonly Dictionary<UnityEngine.Object, string> assetNames = new Dictionary<UnityEngine.Object, string>();
     private static readonly Dictionary<string, string> wantedNames = new Dictionary<string, string>();
 
-    /// <summary>Lower case, with spaces, dashes and underscores removed. Never null.</summary>
+    /// <summary>Lower case, letters and digits only (the rule FloorManager and FloorController always used). Never null.</summary>
     public static string Normalize(string text)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
@@ -33,7 +34,7 @@ public static class TileNameCache
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '-' || c == '_' || char.IsWhiteSpace(c)) continue;
+            if (!char.IsLetterOrDigit(c)) continue;
             buffer[count++] = char.ToLowerInvariant(c);
         }
         return new string(buffer, 0, count);

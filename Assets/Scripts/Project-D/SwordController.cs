@@ -9,10 +9,10 @@ using Cainos.PixelArtTopDown_Basic;
 /// Put this on the PLAYER (the same object as TopDownCharacterController; the PlayerInputHub in the scene supplies the input).
 ///
 /// THE LOADOUT: every player has the FROST SWORD and five tools. Slot 1 is the sword, then, in order:
-///   2 Scanner Lens   3 Magic Boots   4 Pulse Beam   5 Grapple Arm   6 Bubble Shield
-/// The tools are built by this script (ScannerLensTool.cs, MagicBootsTool.cs, PulseBeamTool.cs, GrappleArmTool.cs, BubbleShieldTool.cs),
+///   2 Scanner Lens   3 Magic Boots   4 Pulse Wave   5 Grapple Arm   6 Bubble Shield
+/// The tools are built by this script (ScannerLensTool.cs, MagicBootsTool.cs, PulseWaveTool.cs, GrappleArmTool.cs, BubbleShieldTool.cs),
 /// each with its own settings block in the Inspector, so there is nothing to add by hand. All of them use the Attack button (tap / hold);
-/// the Pulse Beam also uses previous / next weapon while it holds an object. Their explanations are at the top of each file.
+/// their explanations are at the top of each file.
 ///
 /// The old class name stays (SwordController) so PlayerEffects, the shop, GameReset and the HUD keep working. Slots are still found by
 /// index and by name exactly like the swords were, so "unlock a sword" now means "unlock a slot".
@@ -37,7 +37,7 @@ using Cainos.PixelArtTopDown_Basic;
 /// Upgrades: SwordShop.cs (per slot name) and PlayerUpgrades.cs (the player) hand their bonuses in through SetUpgradeBonus / SetPlayerBonus.
 /// The Frost Sword uses all of a SwordBonus. The tools use Damage Percent (damage) and Attack Speed Percent (shorter cooldowns).
 ///
-/// PVP (PvpMode.Enabled; with it off none of this ever happens): the sword, the Magic Boots dash, the Pulse Beam and the Grapple swipe also
+/// PVP (PvpMode.Enabled; with it off none of this ever happens): the sword, the Magic Boots dash, the Pulse Wave and the Grapple swipe also
 /// hurt the OTHER player, scaled by PvpMode.DamageScale, through CoopHealth.ApplyDamage so Invincible, Grace and a jump still protect.
 ///
 /// Jumping: TopDownJump.Height is the one shared number. Every frame this script lifts ONLY the blade (and its sparks) by that much.
@@ -204,16 +204,16 @@ public class SwordController : MonoBehaviour
         slowFactor = 0.5f, slowTime = 3f, freezeChance = 0.12f, freezeTime = 2.5f,
         placeholderColor = new Color(0.5f, 0.9f, 1f)
     };
-    [Tooltip("Slot the player starts with (0 = the Frost Sword, 1 = Scanner Lens, 2 = Magic Boots, 3 = Pulse Beam, 4 = Grapple Arm, 5 = Bubble Shield).")]
+    [Tooltip("Slot the player starts with (0 = the Frost Sword, 1 = Scanner Lens, 2 = Magic Boots, 3 = Pulse Wave, 4 = Grapple Arm, 5 = Bubble Shield).")]
     [SerializeField] private int startingSword = 0;
 
     [Header("Tools")]
     [SerializeField] private ScannerLensTool.Settings scannerLens = new ScannerLensTool.Settings();
     [SerializeField] private MagicBootsTool.Settings magicBoots = new MagicBootsTool.Settings();
-    [SerializeField] private PulseBeamTool.Settings pulseBeam = new PulseBeamTool.Settings();
+    [SerializeField] private PulseWaveTool.Settings pulseWave = new PulseWaveTool.Settings();
     [SerializeField] private GrappleArmTool.Settings grappleArm = new GrappleArmTool.Settings();
     [SerializeField] private BubbleShieldTool.Settings bubbleShield = new BubbleShieldTool.Settings();
-    [Tooltip("Layers the Pulse Beam and the Grapple Arm treat as 'interactable' (crates, blocks...). Anything with a ToolInteractable component counts too.")]
+    [Tooltip("Layers the Pulse Wave and the Grapple Arm treat as 'interactable' (crates, blocks...). Anything with a ToolInteractable component counts too.")]
     [SerializeField] private LayerMask interactableMask = 0;
 
     [Header("Controls (the keys and buttons themselves live in PlayerInputSource)")]
@@ -499,7 +499,7 @@ public class SwordController : MonoBehaviour
     }
 
     /// <summary>
-    /// The object this collider belongs to if the Pulse Beam (or the Grapple Arm) may move it: it has a ToolInteractable that allows it,
+    /// The object this collider belongs to if the Pulse Wave (or the Grapple Arm) may move it: it has a ToolInteractable that allows it,
     /// or it is on the Interactable Mask layers. Otherwise null.
     /// </summary>
     internal Transform FindInteractable(Collider2D c, bool forGrapple, out ToolInteractable marker)
@@ -511,7 +511,7 @@ public class SwordController : MonoBehaviour
         if (marker != null)
         {
             if (!marker.enabled) { marker = null; return null; }
-            if (forGrapple ? !marker.allowGrapple : !marker.allowPulseBeam) { marker = null; return null; }
+            if (forGrapple ? !marker.allowGrapple : !marker.allowPulseWave) { marker = null; return null; }
             if (marker.IsHeld && marker.HeldBy != this) { marker = null; return null; }
             return marker.transform;
         }
@@ -606,6 +606,8 @@ public class SwordController : MonoBehaviour
     private readonly HashSet<FoeController> hitFoes = new HashSet<FoeController>();
     // PVP: the players already hit by this swing / spin (each player is hit at most once per swing, like foes), and their solid colliders.
     private readonly HashSet<CoopHealth> hitPlayers = new HashSet<CoopHealth>();
+    // Drones have no collider (PsDrone is flown by script), so the blade finds them through PsDrone.All; each is hit once per swing / spin.
+    private readonly HashSet<PsDrone> hitDrones = new HashSet<PsDrone>();
     private readonly Dictionary<CoopHealth, Collider2D> pvpColliders = new Dictionary<CoopHealth, Collider2D>();
 
     // The arc being swept right now, so a breakable can ask "is this point under the blade?" (see PointInSweep).
@@ -720,7 +722,7 @@ public class SwordController : MonoBehaviour
         boots = new MagicBootsTool(this, magicBoots);
         AddSlot(ToolKind.ScannerLens, lens, scannerLens);
         AddSlot(ToolKind.MagicBoots, boots, magicBoots);
-        AddSlot(ToolKind.PulseBeam, new PulseBeamTool(this, pulseBeam), pulseBeam);
+        AddSlot(ToolKind.PulseWave, new PulseWaveTool(this, pulseWave), pulseWave);
         AddSlot(ToolKind.GrappleArm, new GrappleArmTool(this, grappleArm), grappleArm);
         AddSlot(ToolKind.BubbleShield, new BubbleShieldTool(this, bubbleShield), bubbleShield);
 
@@ -1099,8 +1101,8 @@ public class SwordController : MonoBehaviour
     {
         if (glowRenderer.enabled) glowRenderer.enabled = false;
 
-        // Previous / next switch tools, unless the tool is busy or wants those keys itself (the Pulse Beam moving a held object).
-        if (!current.tool.IsBusy && !current.tool.WantsSwitchKeys) HandleSwitchInput();
+        // Previous / next switch tools, unless the tool is busy (a dash, a charging wave, a frozen scan).
+        if (!current.tool.IsBusy) HandleSwitchInput();
 
         if (slots[currentIndex] == current) current.tool.TickEquipped(dt);
     }
@@ -1291,6 +1293,7 @@ public class SwordController : MonoBehaviour
         previousAngle = facingAngle + s.arc * 0.5f * sweepSign;
         hitFoes.Clear();
         hitPlayers.Clear();
+        hitDrones.Clear();
         bladeHitCount = 0;
         swinging = true;
 
@@ -1340,6 +1343,7 @@ public class SwordController : MonoBehaviour
         previousAngle = facingAngle;   // starts where the player is facing and turns clockwise
         hitFoes.Clear();
         hitPlayers.Clear();
+        hitDrones.Clear();
         bladeHitCount = 0;
         spinning = true;
 
@@ -1440,6 +1444,31 @@ public class SwordController : MonoBehaviour
 
         // PVP: with PvpMode on, the same blade also hurts the OTHER player. Off = players can never hurt each other.
         if (PvpMode.Enabled) HitPlayersSweep(s, origin, fromAngle, span, spin);
+
+        HitDronesSweep(s, origin, fromAngle, span, spin);
+    }
+
+    // Drones: the same reach, arc and damage as for foes (no crit roll, no Max Targets slot). A drone that dies bursts by itself.
+    private void HitDronesSweep(SwordStats s, Vector2 origin, float fromAngle, float span, bool spin)
+    {
+        for (int i = PsDrone.All.Count - 1; i >= 0; i--)
+        {
+            PsDrone drone = PsDrone.All[i];
+            if (drone == null || !drone.IsAlive || hitDrones.Contains(drone)) continue;
+
+            Vector2 toDrone = drone.Center - origin;
+            if (toDrone.magnitude - drone.BodyRadius > activeReach) continue;
+
+            if (toDrone.sqrMagnitude > 0.0001f)
+            {
+                float angle = Mathf.Atan2(toDrone.y, toDrone.x) * Mathf.Rad2Deg;
+                if (!AngleInSweep(angle, fromAngle, span, AngleSlack + WidthSlack(toDrone.magnitude))) continue;
+            }
+
+            hitDrones.Add(drone);
+            Vector2 push = toDrone.sqrMagnitude > 0.0001f ? toDrone.normalized : AngleToVector(facingAngle);
+            drone.TakeHit(s.damage * (spin ? s.spinDamageMultiplier : 1f), push);
+        }
     }
 
     // PVP. Same reach, same arc, same crit rules as for foes.

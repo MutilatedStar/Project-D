@@ -501,12 +501,7 @@ public class FloorManager : MonoBehaviour
     {
         if (!DifficultyRules.LinkedDeath) return;
 
-        CoopHealth[] all = CoopHealth.Players.ToArray();
-        for (int i = 0; i < all.Length; i++)
-        {
-            CoopHealth other = all[i];
-            if (other != null && other != dead && other.IsAlive && CoopRules.Counts(other.PlayerNumber)) other.ForceKill();
-        }
+        CoopHealth.KillOthers(dead);
     }
 
     // ------------------------------------------------------------ water: slow, sparks, damage that grows
@@ -613,16 +608,20 @@ public class FloorManager : MonoBehaviour
             TileBase tile = map.GetTile(cell);
             if (tile == null) continue;
 
+            // The names are matched through TileNameCache (remembered, no strings built per frame); the readable line for the Console is only
+            // built when something matched.
             Sprite shown = map.GetSprite(cell);
-            string spriteName = shown != null ? shown.name : "";
-            string names = "tile '" + tile.name + "', sprite '" + spriteName + "'";
+            bool lava = NameHas(tile, lavaName) || NameHas(shown, lavaName);
+            bool water = NameHas(tile, waterName) || NameHas(shown, waterName);
+            if (!lava && !water) continue;
 
-            if (NameHas(tile.name, lavaName) || NameHas(spriteName, lavaName))
+            string names = "tile '" + tile.name + "', sprite '" + (shown != null ? shown.name : "") + "'";
+            if (lava)
             {
                 onLava = true;
                 detail = names;
             }
-            if (NameHas(tile.name, waterName) || NameHas(spriteName, waterName))
+            if (water)
             {
                 onWater = true;
                 detail = names;
@@ -651,9 +650,9 @@ public class FloorManager : MonoBehaviour
             if (tile == null) continue;
 
             Sprite shown = map.GetSprite(cell);
-            string spriteName = shown != null ? shown.name : "";
-            if (!NameHas(tile.name, spikeName) && !NameHas(spriteName, spikeName)) continue;
+            if (!NameHas(tile, spikeName) && !NameHas(shown, spikeName)) continue;
 
+            string spriteName = shown != null ? shown.name : "";
             int frame = RawSpikeFrame(map, cell);
             bool readable = SpikeFramesReadable(map);
             bool thisHurts = !readable || !Listed(safeSpikeFrames, frame);
@@ -688,10 +687,10 @@ public class FloorManager : MonoBehaviour
     {
         TileBase tile = map.GetTile(cell);
         if (tile == null) return false;
-        if (NameHas(tile.name, spikeName)) return true;
+        if (NameHas(tile, spikeName)) return true;
 
         Sprite shown = map.GetSprite(cell);
-        return shown != null && NameHas(shown.name, spikeName);
+        return shown != null && NameHas(shown, spikeName);
     }
 
     // False when the frame number of this Tilemap's spikes has been frozen for Spike Stuck Seconds: it can't be trusted to say "retracted".
@@ -815,24 +814,22 @@ public class FloorManager : MonoBehaviour
         return list != null && System.Array.IndexOf(list, value) >= 0;
     }
 
-    // Capitals, spaces, dashes and underscores are ignored, so "lava" is found in "Lava-16px_strip12_3".
-    private static bool NameHas(string candidate, string wanted)
+    // Capitals and everything that is not a letter or a digit are ignored, so "lava" is found in "Lava-16px_strip12_3".
+    // The asset version is the one used every frame: both names come out of TileNameCache already cleaned up and remembered. A null or destroyed
+    // asset has no name and never matches.
+    private static bool NameHas(UnityEngine.Object asset, string wanted)
     {
-        string a = Normalize(candidate);
-        string b = Normalize(wanted);
+        string a = TileNameCache.NormalizedName(asset);
+        string b = TileNameCache.NormalizeWanted(wanted);
         return a.Length > 0 && b.Length > 0 && a.Contains(b);
     }
 
-    private static string Normalize(string text)
+    // The same rule for a plain string (HazardTileFx asks about sprite names it already holds).
+    private static bool NameHas(string candidate, string wanted)
     {
-        if (string.IsNullOrEmpty(text)) return "";
-
-        var sb = new System.Text.StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (char.IsLetterOrDigit(text[i])) sb.Append(char.ToLowerInvariant(text[i]));
-        }
-        return sb.ToString();
+        string a = TileNameCache.Normalize(candidate);
+        string b = TileNameCache.NormalizeWanted(wanted);
+        return a.Length > 0 && b.Length > 0 && a.Contains(b);
     }
 
     private Tilemap[] HazardMaps()

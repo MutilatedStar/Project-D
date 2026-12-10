@@ -275,7 +275,7 @@ public class LevelSelectController : MonoBehaviour
         rt.anchorMax = new Vector2(1f, 1f);
         rt.pivot = new Vector2(1f, 1f);
         rt.sizeDelta = new Vector2(240f, 34f);
-        rt.anchoredPosition = new Vector2(-22f, -28f);
+        rt.anchoredPosition = new Vector2(-120f, -28f);   // left of the rank badge, which sits in the card's top-right corner
 
         if (!available && card.button != null) card.button.interactable = false;
     }
@@ -283,6 +283,7 @@ public class LevelSelectController : MonoBehaviour
     private TMP_Text difficultyLabel;
 
     // A button at the top right of the page: DIFFICULTY: NORMAL. Click to cycle Easy -> Normal -> Hard. It is the same remembered difficulty PLAY sets.
+    // It is small (two short lines in 320 x 64) so it stays clear of the STAGE SELECT title, which is centred in the same row.
     private void EnsureDifficultyButton(StagePage p)
     {
         if (difficultyLabel != null) return;
@@ -295,10 +296,10 @@ public class LevelSelectController : MonoBehaviour
         bg.rectTransform.anchorMin = new Vector2(1f, 1f);
         bg.rectTransform.anchorMax = new Vector2(1f, 1f);
         bg.rectTransform.pivot = new Vector2(1f, 1f);
-        bg.rectTransform.sizeDelta = new Vector2(500f, 64f);
-        bg.rectTransform.anchoredPosition = new Vector2(-40f, -28f);
+        bg.rectTransform.sizeDelta = new Vector2(320f, 64f);
+        bg.rectTransform.anchoredPosition = new Vector2(-36f, -24f);
 
-        difficultyLabel = StageUi.Label("Label", bg.transform, "", 28f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
+        difficultyLabel = StageUi.Label("Label", bg.transform, "", 24f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
         StageUi.Stretch(difficultyLabel.rectTransform);
 
         button.onClick.AddListener(CycleDifficulty);
@@ -324,7 +325,7 @@ public class LevelSelectController : MonoBehaviour
         if (difficultyLabel == null) return;
         FoeController.Difficulty d = DifficultyRules.Active;
         string name = d == FoeController.Difficulty.Easy ? "EASY" : d == FoeController.Difficulty.Hard ? "HARD" : "NORMAL";
-        difficultyLabel.text = "DIFFICULTY:  " + name + "   (click to change)";
+        difficultyLabel.text = "DIFFICULTY: " + name + "\n<size=60%><alpha=#B0>click to change";
         difficultyLabel.color = d == FoeController.Difficulty.Easy ? StageUi.Green : d == FoeController.Difficulty.Hard ? StageUi.Red : StageUi.Blue;
     }
 

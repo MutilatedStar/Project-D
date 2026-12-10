@@ -7,9 +7,10 @@ using UnityEngine.SceneManagement;
 /// <summary>
 /// The rank system's brain. NOTHING TO ADD TO A SCENE: FloorController starts it by itself.
 ///
-///   1. While the players play a room it counts TIME (paused with the game, stopped during floor changes) and the gems (ScorePickup) taken.
+///   1. While the players play a room it counts TIME (paused with the game, stopped during floor changes) and the collectables taken:
+///      the energy cores (EnergyCore) of a Polarity Shift room, and any ScorePickup.
 ///   2. When EVERY player is on the door (FloorController's door check fires) the team doesn't go on yet: the RESULTS DROP-DOWN slides in with the
-///      time, the gems and the score, and the rank they earn (RankCalc / RankSettings). It is saved (LevelRecords) next to the previous best.
+///      time, the cores and the score, and the rank they earn (RankCalc / RankSettings). It is saved (LevelRecords) next to the previous best.
 ///   3. The button on the drop-down moves the team on. The score is set back to 0 for the next room (the Shop's money, ScoreController, is NOT touched).
 ///   4. After the LAST room (Rank Settings > Room Count; room 0 counts as room one) the WIN SCREEN shows Player 1's and Player 2's overall
 ///      scores and the overall rank. A room that was never cleared caps that rank (P, S and A become impossible).
@@ -125,7 +126,7 @@ public class LevelResults : MonoBehaviour
         FoeController.Frozen = false;
     }
 
-    /// <summary>GameReset calls this when the scores go back to 0 (a Retry, a fresh start): the room's timer and gem count start over too.</summary>
+    /// <summary>GameReset calls this when the scores go back to 0 (a Retry, a fresh start): the room's timer and collectable count start over too.</summary>
     public static void NotifyScoresReset()
     {
         if (instance != null) instance.RestartAttempt();
@@ -133,7 +134,7 @@ public class LevelResults : MonoBehaviour
 
     /// <summary>
     /// For anything that moves the team on WITHOUT the door's results screen (FloorController.GoDown / OpenShop called from a script or a button):
-    /// saves the room being played as cleared, with the time, gems and score so far. No screen is shown. Does nothing if the
+    /// saves the room being played as cleared, with the time, cores and score so far. No screen is shown. Does nothing if the
     /// room was already saved (the door's screen saves it before it calls GoDown), if the ranks are off, or in a PVP arena.
     /// </summary>
     public static void RecordRoomIfUnsaved(int floor)
@@ -187,7 +188,7 @@ public class LevelResults : MonoBehaviour
 
     private float seconds;
     private int collectedNow;
-    private int roomGems = -1;      // the automatic gem count for this room (-1 = not counted yet)
+    private int roomGems = -1;      // the automatic collectable count for this room: energy cores + score pickups (-1 = not counted yet)
     private bool needsCount;
     private bool timing;
     private bool savedThisRoom;     // this room already has its result saved (by the results screen, or silently), so it is never saved twice
@@ -205,12 +206,14 @@ public class LevelResults : MonoBehaviour
     private void OnEnable()
     {
         ScorePickup.Collected += OnGemTaken;
+        EnergyCore.CoreCollected += OnCoreTaken;
         FloorController.FloorChanged += OnFloorChanged;
     }
 
     private void OnDisable()
     {
         ScorePickup.Collected -= OnGemTaken;
+        EnergyCore.CoreCollected -= OnCoreTaken;
         FloorController.FloorChanged -= OnFloorChanged;
     }
 
@@ -254,6 +257,23 @@ public class LevelResults : MonoBehaviour
         if (!IsActive) collectedNow++;
     }
 
+    private void OnCoreTaken(EnergyCore core, int playerNumber)
+    {
+        if (!IsActive) collectedNow++;
+    }
+
+    /// <summary>
+    /// A room that is rebuilt in place (Polarity Shift's Restart Room puts every core back): nothing is collected any more and the cores are
+    /// counted again. The room's clock is NOT touched.
+    /// </summary>
+    public static void NotifyCollectablesReset()
+    {
+        if (instance == null) return;
+        instance.collectedNow = 0;
+        instance.roomGems = -1;
+        instance.needsCount = true;
+    }
+
     private void Update()
     {
         if (needsCount)
@@ -268,14 +288,22 @@ public class LevelResults : MonoBehaviour
         seconds += Time.deltaTime;
     }
 
-    // ------------------------------------------------------------ gems
+    // ------------------------------------------------------------ collectables
 
-    // How many gems belong to this room. Rooms share one scene, so each uncollected gem is given to the room whose start point is closest to it.
+    // How many collectables belong to this room. Every energy core that is still there counts (a Polarity Shift room only contains its own cores).
+    // Rooms that share one scene also hold ScorePickups: each uncollected one is given to the room whose start point is closest to it.
     // (RankTargets.totalCollectables overrides this with a number you type, for a room where the guess is wrong.)
     private int CountRoomGems()
     {
+        int cores = 0;
+        for (int c = 0; c < EnergyCore.All.Count; c++)
+        {
+            EnergyCore core = EnergyCore.All[c];
+            if (core != null && !core.Collected) cores++;
+        }
+
         ScorePickup[] all = FindObjectsByType<ScorePickup>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        if (all == null || all.Length == 0) return 0;
+        if (all == null || all.Length == 0) return cores;
 
         List<List<Vector2>> anchors = new List<List<Vector2>>();   // per room: the points the players start from
         int current = -1;
@@ -310,7 +338,7 @@ public class LevelResults : MonoBehaviour
             if (count > 0) current = Mathf.Clamp(FloorController.CurrentFloor - 1, 0, count - 1);
         }
 
-        int mine = 0;
+        int mine = cores;
         for (int g = 0; g < all.Length; g++)
         {
             ScorePickup gem = all[g];
@@ -318,7 +346,7 @@ public class LevelResults : MonoBehaviour
 
             if (current < 0 || anchors.Count < 2)
             {
-                mine++;   // one room, or no start points to compare: every gem is this room's
+                mine++;   // one room, or no start points to compare: every one is this room's
                 continue;
             }
 
@@ -489,7 +517,7 @@ public class LevelResults : MonoBehaviour
         StartCoroutine(ResultsUi.Play(panel, settings.buttonGraceSeconds));
     }
 
-    // The room being played right now as a finished try: the time, gems and score so far, and the rank they earn.
+    // The room being played right now as a finished try: the time, cores and score so far, and the rank they earn.
     private RunAttempt BuildAttempt(RankSettings settings, RankTargets targets, out LevelRank rank, out int timeTier, out int scoreTier)
     {
         int p1 = CoopRules.Counts(1) ? CoopScore.Earned(1) : 0;

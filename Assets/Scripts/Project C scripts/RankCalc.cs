@@ -16,7 +16,7 @@ public enum LevelRank
 /// <summary>
 /// The rank rules, as plain functions with no scene needed. RankSettings holds the numbers; this decides what they mean.
 ///
-///   Room rank   Compute(...)   P = every gem + fast + high score, S = fast + high score (gems missed), A = fast + medium score,
+///   Room rank   Compute(...)   P = every core + fast + high score, S = fast + high score (cores missed), A = fast + medium score,
 ///                              then B / C / D / F by (time tier + score tier).
 ///   Overall     Overall(...)   the average of the room ranks; P only if every room is P; capped when a room was never cleared.
 /// </summary>
@@ -72,7 +72,7 @@ public static class RankCalc
     // ------------------------------------------------------------ one room
 
     /// <summary>
-    /// The rank of one room. total is how many gems the room has and collected how many were taken (total 0 = no gems, so "all of them" is true).
+    /// The rank of one room. total is how many cores the room has and collected how many were taken (total 0 = no cores, so "all of them" is true).
     /// </summary>
     public static LevelRank Compute(RankSettings settings, RankTargets targets, float seconds, int score, int collected, int total,
                                     out int timeTier, out int scoreTier)
@@ -80,15 +80,15 @@ public static class RankCalc
         timeTier = TimeTier(targets, seconds);
         scoreTier = ScoreTier(targets, score);
 
-        bool allGems = total <= 0 || collected >= total;
+        bool allCores = total <= 0 || collected >= total;
         float share = total <= 0 ? 1f : Mathf.Clamp01(collected / (float)total);
         bool fast = timeTier >= TopTier;
 
         if (fast && scoreTier >= TopTier)
         {
-            if (allGems) return LevelRank.P;
+            if (allCores) return LevelRank.P;
             if (share >= settings.sMinCollectFraction) return LevelRank.S;
-            return LevelRank.A;   // too few gems for an S, but still fast with a high score
+            return LevelRank.A;   // too few cores for an S, but still fast with a high score
         }
         if (fast && scoreTier >= 2) return LevelRank.A;
 

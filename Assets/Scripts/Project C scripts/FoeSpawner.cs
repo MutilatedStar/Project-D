@@ -175,6 +175,8 @@ public class FoeSpawner : MonoBehaviour
     private HealthComponent playerHealth;
     private bool warnedAboutAsset;
     private bool warnedNoPlayer;
+    private float nextPlayerSearch;     // unscaled time before which a missing player is not searched for again
+    private const float PlayerSearchInterval = 0.5f;
     private readonly RaycastHit2D[] lineHits = new RaycastHit2D[8];
 
     // Which entry in the level's foe list each spawned foe came from, so RemoveStray can give it back.
@@ -206,9 +208,14 @@ public class FoeSpawner : MonoBehaviour
     // The player must be the LIVE object in the scene. An empty field, a destroyed player, or a player PREFAB dragged
     // in from the Project window (an asset, not the player that is actually running around) all make this search for
     // the object tagged "Player" instead. It keeps retrying, so a player that is spawned later is picked up too.
+    // This runs every frame, so the cheap case (a live player is known) returns at once, and a MISSING player is only looked for twice a second:
+    // the tag search is a scene-wide lookup that must not run every frame, whether the player is late, dead and destroyed, or an asset.
     private bool EnsurePlayer()
     {
         if (player != null && player.gameObject.scene.IsValid()) return true;
+
+        if (Time.unscaledTime < nextPlayerSearch) return false;
+        nextPlayerSearch = Time.unscaledTime + PlayerSearchInterval;
 
         if (player != null && !warnedAboutAsset)
         {
@@ -239,6 +246,7 @@ public class FoeSpawner : MonoBehaviour
     /// <summary>Begins a level: removes foes left from the last one and loads this level's foe list.</summary>
     public void StartLevel(int level)
     {
+        nextPlayerSearch = 0f;   // a new level looks for the player at once
         ClearFoes();
         CurrentLevel = Mathf.Max(0, level);
 

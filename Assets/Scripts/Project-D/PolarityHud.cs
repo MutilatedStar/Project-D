@@ -11,14 +11,40 @@ using UnityEngine.UI;
 ///     centre top    short messages (core collected, hatch locked...)
 ///     bottom        the three keys
 /// Health stays on the existing health bar.
+///
+/// NO OVERLAPS: the health bar and the tool bar are placed by the Coop HUD layouts (CoopHealthbarLayout / CoopInventoryLayout, Auto Snap puts them in
+/// a corner at "Margin" pixels). This HUD owns the text blocks in those same corners, so it moves their margins to clear its own text:
+///     the health bar sits BELOW the room name and objective (top left),
+///     the tool bar sits ABOVE the cores / difficulty / score lines (bottom left).
+/// The margins are in screen pixels, so they follow the canvas scale and are only rewritten when it changes. Layouts in Free mode are left alone.
+/// A health bar label that still says the TextMeshPro default ("New Text") is blanked: nothing was ever writing into it.
 /// </summary>
 public class PolarityHud : MonoBehaviour
 {
     public static PolarityHud Instance { get; private set; }
 
+    // Canvas units (1920 x 1080 reference) taken up by the code-built text blocks in Build(): the top-left block ends here, the bottom-left block starts here.
+    private const float TopBlockBottom = 160f;
+    private const float BottomBlockTop = 126f;
+
+    private const string PlaceholderLabel = "New Text";
+
+    private Canvas canvas;
     private TextMeshProUGUI roomText, objectiveText, polarityText, coresText, statusText, toastText, hintText;
     private Image polarityChip, cooldownFill;
     private float toastUntil;
+
+    private CoopHealthbarLayout[] healthLayouts;
+    private CoopInventoryLayout[] toolbarLayouts;
+    private float appliedScale = -1f;
+
+    // What the text was last built from, so a string is only rebuilt when something in it changed (no per-frame string garbage).
+    private PolarityRoom shownRoom;
+    private string shownObjective;
+    private int shownCores = -1, shownCoreTotal = -1, shownNeed = -1;
+    private bool shownRequired;
+    private int shownDifficulty = -1, shownScore = int.MinValue, shownSeconds = -1, shownDanger = -2;
+    private bool shownDangerMode;
 
     public static void EnsureExists()
     {
@@ -38,6 +64,8 @@ public class PolarityHud : MonoBehaviour
     {
         Instance = this;
         Build();
+        FindLayouts();
+        BlankPlaceholderLabels();
     }
 
     private void OnDestroy()
@@ -53,7 +81,7 @@ public class PolarityHud : MonoBehaviour
 
     private void Build()
     {
-        Canvas canvas = StageUi.CreateCanvas("Polarity HUD Canvas", 120);
+        canvas = StageUi.CreateCanvas("Polarity HUD Canvas", 120);
         canvas.transform.SetParent(transform, false);
         Transform root = canvas.transform;
 
@@ -93,13 +121,71 @@ public class PolarityHud : MonoBehaviour
         StageUi.Bottom(hintText.rectTransform, new Vector2(1500f, 30f), 10f);
     }
 
+    // ------------------------------------------------------------ keeping clear of the health bar and the tool bar
+
+    // Found once, here: the layouts are scene objects, and a per-frame search would be wasted work.
+    private void FindLayouts()
+    {
+        healthLayouts = FindObjectsByType<CoopHealthbarLayout>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        toolbarLayouts = FindObjectsByType<CoopInventoryLayout>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        appliedScale = -1f;
+    }
+
+    // Writes the margins again only when the canvas scale (screen size) has changed.
+    private void KeepBarsClear()
+    {
+        float scale = canvas != null ? canvas.scaleFactor : 1f;
+        if (scale <= 0f || Mathf.Approximately(scale, appliedScale)) return;
+        appliedScale = scale;
+
+        for (int i = 0; healthLayouts != null && i < healthLayouts.Length; i++)
+        {
+            CoopHealthbarLayout layout = healthLayouts[i];
+            if (layout == null || layout.mode == CoopHudLayout.LayoutMode.Free) continue;
+            layout.margin = new Vector2(layout.margin.x, TopBlockBottom * scale);
+        }
+
+        for (int i = 0; toolbarLayouts != null && i < toolbarLayouts.Length; i++)
+        {
+            CoopInventoryLayout layout = toolbarLayouts[i];
+            if (layout == null || layout.mode == CoopHudLayout.LayoutMode.Free) continue;
+            layout.margin = new Vector2(layout.margin.x, BottomBlockTop * scale);
+        }
+    }
+
+    // A TextMeshPro object that still has its default text is a label nobody wrote into (the health bar's). If a script does write to it later,
+    // that text simply shows; this only empties the placeholder.
+    private static void BlankPlaceholderLabels()
+    {
+        TMP_Text[] all = FindObjectsByType<TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < all.Length; i++)
+        {
+            TMP_Text label = all[i];
+            if (label != null && label.gameObject.name == PlaceholderLabel && label.text == PlaceholderLabel) label.text = "";
+        }
+    }
+
+    // ------------------------------------------------------------ every frame
+
     private void Update()
     {
         PolarityRoom room = PolarityRoom.Current;
         if (room == null) return;
 
-        roomText.text = "ROOM " + room.RoomNumber + " / " + PolarityRun.RoomCount + "   -   " + room.RoomName.ToUpperInvariant();
-        objectiveText.text = room.Objective;
+        KeepBarsClear();
+
+        if (room != shownRoom)
+        {
+            shownRoom = room;
+            roomText.text = "ROOM " + room.RoomNumber + " / " + PolarityRun.RoomCount + "   -   " + room.RoomName.ToUpperInvariant();
+        }
+
+        string objective = room.Objective;
+        if (objective != shownObjective)
+        {
+            shownObjective = objective;
+            objectiveText.text = objective;
+        }
 
         MagneticPulse pulse = MagneticPulse.Instance;
         if (pulse != null)
@@ -111,26 +197,62 @@ public class PolarityHud : MonoBehaviour
             cooldownFill.color = pulse.CooldownFraction > 0f ? new Color(c.r, c.g, c.b, 0.55f) : c;
         }
 
-        int need = room.RequiredCores;
-        string coreLine = "CORES  " + PolarityRun.RoomCores + " / " + room.CoreCount;
-        if (room.CoreCount > 0) coreLine += DifficultyRules.CoresRequired ? "   (needed to unlock the hatch)" : "   (optional)";
-        coresText.text = coreLine;
-        coresText.color = (need > 0 && PolarityRun.RoomCores < need) ? StageUi.Text : StageUi.Green;
-
-        string diff = DifficultyRules.Active == FoeController.Difficulty.Easy ? "EASY" : DifficultyRules.Active == FoeController.Difficulty.Hard ? "HARD" : "NORMAL";
-        string status = diff + "   -   RUN SCORE " + (PolarityRun.RunScore + CoopScore.Earned(1)) + "   -   TIME " + Format(PolarityRun.RoomSeconds);
-        if (DifficultyRules.Active == FoeController.Difficulty.Hard)
-        {
-            if (DifficultyRules.DangerMode) status += "   -   DANGER MODE: 4x DAMAGE";
-            else status += "   -   DANGER MODE IN " + Format(Mathf.Max(0f, DifficultyRules.DangerDelaySeconds - PolarityRun.RoomSeconds));
-        }
-        statusText.text = status;
-        statusText.color = DifficultyRules.DangerMode ? StageUi.Red : StageUi.TextDim;
+        UpdateCoresLine(room);
+        UpdateStatusLine();
 
         hintText.gameObject.SetActive(PolarityOptions.ShowHints);
 
         bool showToast = Time.unscaledTime < toastUntil;
         toastText.gameObject.SetActive(showToast);
+    }
+
+    private void UpdateCoresLine(PolarityRoom room)
+    {
+        int need = room.RequiredCores;
+        int taken = PolarityRun.RoomCores;
+        int total = room.CoreCount;
+        bool required = DifficultyRules.CoresRequired;
+
+        if (taken != shownCores || total != shownCoreTotal || need != shownNeed || required != shownRequired)
+        {
+            shownCores = taken;
+            shownCoreTotal = total;
+            shownNeed = need;
+            shownRequired = required;
+
+            string coreLine = "CORES  " + taken + " / " + total;
+            if (total > 0) coreLine += required ? "   (needed to unlock the hatch)" : "   (optional)";
+            coresText.text = coreLine;
+            coresText.color = (need > 0 && taken < need) ? StageUi.Text : StageUi.Green;
+        }
+    }
+
+    private void UpdateStatusLine()
+    {
+        FoeController.Difficulty difficulty = DifficultyRules.Active;
+        int diffIndex = difficulty == FoeController.Difficulty.Easy ? 0 : difficulty == FoeController.Difficulty.Hard ? 2 : 1;
+        int score = PolarityRun.RunScore + CoopScore.Earned(1);
+        int seconds = Mathf.Max(0, Mathf.FloorToInt(PolarityRun.RoomSeconds));
+        bool dangerMode = DifficultyRules.DangerMode;
+        int dangerLeft = -1;   // -1 = not shown (not Hard, or danger mode is already on)
+        if (diffIndex == 2 && !dangerMode) dangerLeft = Mathf.Max(0, Mathf.FloorToInt(DifficultyRules.DangerDelaySeconds - PolarityRun.RoomSeconds));
+
+        if (diffIndex == shownDifficulty && score == shownScore && seconds == shownSeconds && dangerMode == shownDangerMode && dangerLeft == shownDanger) return;
+        shownDifficulty = diffIndex;
+        shownScore = score;
+        shownSeconds = seconds;
+        shownDangerMode = dangerMode;
+        shownDanger = dangerLeft;
+
+        string diff = diffIndex == 0 ? "EASY" : diffIndex == 2 ? "HARD" : "NORMAL";
+        string status = diff + "   -   RUN SCORE " + score + "   -   TIME " + Format(seconds);
+        if (diffIndex == 2)
+        {
+            if (dangerMode) status += "   -   DANGER MODE: 4x DAMAGE";
+            else status += "   -   DANGER MODE IN " + Format(dangerLeft);
+        }
+        statusText.text = status;
+        statusText.color = dangerMode ? StageUi.Red : StageUi.TextDim;
     }
 
     private static string Format(float seconds)

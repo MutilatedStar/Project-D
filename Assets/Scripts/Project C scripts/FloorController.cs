@@ -170,7 +170,7 @@ public class FloorController : MonoBehaviour
     /// change ended earlier this very frame (so the same key press can't also open the notebook), or the pause menu asks for it.</summary>
     public static bool BlocksInput => IsChangingFloor || closedFrame == Time.frameCount || PauseController.BlocksInput || LightsOutScreen.BlocksInput || LevelResults.BlocksInput;
 
-    /// <summary>How many floors the Floors list has (0 if none). LevelResults uses it to tell which room each gem belongs to.</summary>
+    /// <summary>How many floors the Floors list has (0 if none). LevelResults uses it to tell which room each collectable belongs to.</summary>
     public int FloorCount { get { return floors == null ? 0 : floors.Length; } }
 
     /// <summary>Fires after the players have been moved to a new floor, with the new floor number.</summary>
@@ -391,11 +391,11 @@ public class FloorController : MonoBehaviour
             TileBase tile = map.GetTile(cell);
             if (tile == null) continue;
 
-            bool match = NameMatches(tile.name, tileName);
+            bool match = AssetMatches(tile, tileName);
             if (!match && matchSpriteName)
             {
                 Sprite shown = map.GetSprite(cell);   // works for every kind of tile (plain, rule, animated)
-                match = shown != null && NameMatches(shown.name, tileName);
+                match = shown != null && AssetMatches(shown, tileName);
             }
             if (match)
             {
@@ -409,34 +409,31 @@ public class FloorController : MonoBehaviour
 
     // ------------------------------------------------------------ name matching
 
-    // Capitals, spaces, underscores and dashes are ignored, so "Healing_Fountain", "healing fountain" and "HealingFountain" all look the same.
-    private bool NameMatches(string candidate, string wanted)
+    // Does this tile / sprite asset's name match the wanted name? This is asked for every tile under every player on every frame, so the cleaned-up
+    // names come from TileNameCache (remembered, nothing built per frame) instead of being made again each time. The rule is unchanged: capitals and
+    // everything that is not a letter or a digit are ignored, so "Healing_Fountain", "healing fountain" and "HealingFountain" look the same.
+    private bool AssetMatches(UnityEngine.Object asset, string wanted)
     {
-        string a = Normalize(candidate);
-        string b = Normalize(wanted);
+        string a = TileNameCache.NormalizedName(asset);
+        string b = TileNameCache.NormalizeWanted(wanted);
         if (a.Length == 0 || b.Length == 0) return false;
 
         if (nameMatch == NameMatch.Contains) return a.Contains(b);
-        return a == b || StripTrailingDigits(a) == b;   // Exact still forgives "Fountain_0" (a sliced sprite's number)
+        return a == b || IsNumberedVariant(a, b);   // Exact still forgives "Fountain_0" (a sliced sprite's number)
     }
 
-    private static string Normalize(string text)
+    // True when "name" is "stem" followed by digits only ("fountain0" is a numbered variant of "fountain"). The same answer as comparing the name
+    // with its trailing digits cut off, without building the shortened string.
+    private static bool IsNumberedVariant(string name, string stem)
     {
-        if (string.IsNullOrEmpty(text)) return "";
+        if (name.Length <= stem.Length || char.IsDigit(stem[stem.Length - 1])) return false;
+        if (!name.StartsWith(stem, System.StringComparison.Ordinal)) return false;
 
-        var sb = new System.Text.StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
+        for (int i = stem.Length; i < name.Length; i++)
         {
-            if (char.IsLetterOrDigit(text[i])) sb.Append(char.ToLowerInvariant(text[i]));
+            if (!char.IsDigit(name[i])) return false;
         }
-        return sb.ToString();
-    }
-
-    private static string StripTrailingDigits(string text)
-    {
-        int end = text.Length;
-        while (end > 0 && char.IsDigit(text[end - 1])) end--;
-        return end > 0 ? text.Substring(0, end) : text;
+        return true;
     }
 
     // Debug helper: writes the tile asset name and sprite name of every tile under a player, once per change.
@@ -634,7 +631,7 @@ public class FloorController : MonoBehaviour
         doorStallSeconds = 0f;
         doorsArmed = false;
 
-        // Everybody is on the door: the results drop-down (time, gems, score -> rank) comes first, and only the button on it moves the team on.
+        // Everybody is on the door: the results drop-down (time, cores, score -> rank) comes first, and only the button on it moves the team on.
         // TryComplete says false when the ranks are off (or it's a PVP arena), and then the door works exactly as it always did.
         if (down)
         {

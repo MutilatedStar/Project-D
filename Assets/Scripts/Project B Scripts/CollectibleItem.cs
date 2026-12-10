@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -12,14 +11,13 @@ using UnityEngine;
 /// The player needs the tag set below ("Player" by default) and a Rigidbody2D (or a Rigidbody /
 /// CharacterController in 3D) so Unity reports the touch.
 ///
-/// To add a new object: give it a name below in pointsByName (or leave the
-/// "Object Name" field blank / unmatched to use the fallback amount).
 /// To make it appear in the inventory, the Object Name must match an Inventory Item Slot's Item Name.
+/// Picking an item up does not award score (it never did in this script); only the inventory unlocks.
 /// </summary>
 public class CollectibleItem : MonoBehaviour
 {
     [Header("Object Identity")]
-    [Tooltip("Shown in the pickup popup and used to look up its point value below. Also unlocks the inventory slot with the same Item Name.")]
+    [Tooltip("Shown in the pickup popup. Also unlocks the inventory slot with the same Item Name.")]
     [SerializeField] private string objectName;
 
     [Header("Inventory")]
@@ -35,22 +33,6 @@ public class CollectibleItem : MonoBehaviour
     [Header("Debug")]
     [Tooltip("When something other than the player touches this object, print what it was and why it was ignored.")]
     [SerializeField] private bool logIgnoredTouches = true;
-
-    // Points awarded when an object's name is blank or not found below.
-    private const int FallbackPoints = 100;
-
-    // --- Name -> Points lookup --------------------------------------------
-    // Add a line here every time you create a new object type. The name just
-    // needs to match whatever you type into "Object Name" in the Inspector.
-    private static readonly Dictionary<string, int> pointsByName = new Dictionary<string, int>
-    {
-        { "Bloody Knife",    150 },
-        { "Torn Letter",     100 },
-        { "Muddy Footprint", 200 },
-        { "Broken Watch",    120 },
-        // { "New Object",   100 },
-    };
-    // ------------------------------------------------------------------------
 
     private bool collected = false;
 
@@ -165,12 +147,5 @@ public class CollectibleItem : MonoBehaviour
             description = description,
             icon = icon
         });
-    }
-
-    private int GetPointValue()
-    {
-        if (!string.IsNullOrEmpty(objectName) && pointsByName.TryGetValue(objectName, out int mapped))
-            return mapped;
-        return FallbackPoints;
     }
 }

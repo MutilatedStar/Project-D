@@ -1,7 +1,8 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 
 /// <summary>
-/// Put this on a crate, block, statue... that the Pulse Beam may pick up and the Grapple Arm may reel in.
+/// Put this on a crate, block, statue... that the Pulse Wave may push away and the Grapple Arm may reel in.
 /// (Instead of adding it to each object you can put them all on one layer and tick that layer in SwordController's Interactable Mask.)
 /// It works with or without a Rigidbody2D. While a tool holds the object it is turned kinematic and does not push the player,
 /// and it goes back to normal when let go.
@@ -9,8 +10,9 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class ToolInteractable : MonoBehaviour
 {
-    [Tooltip("The Pulse Beam can pick this up and move it closer and further away.")]
-    public bool allowPulseBeam = true;
+    [Tooltip("The big Pulse Wave can push this away from the player.")]
+    [FormerlySerializedAs("allowPulseBeam")]
+    public bool allowPulseWave = true;
     [Tooltip("The Grapple Arm can reel this in toward the player.")]
     public bool allowGrapple = true;
 

@@ -6,7 +6,7 @@ using UnityEngine;
 /// <summary>
 /// The Inspector for RankSettings. Everything looks as before except the list of per-room rows, which becomes a table:
 ///
-///   Room [3]  Fast s [45]  High [400]  Gems [-1]        one short line per room, a box left at 0 (Gems: -1) keeps the default
+///   Room [3]  Fast s [45]  High [400]  Cores [-1]       one short line per room, a box left at 0 (Cores: -1) keeps the default
 ///   grey text under it: exactly what that row works out to (P / A requirements and every time and score tier)
 ///   More: the stage id, a name, and "Set every number myself" for full control of a row
 ///
@@ -22,8 +22,8 @@ public class RankSettingsEditor : Editor
     private static int tryRoom = 1;
     private static float trySeconds = 55f;
     private static int tryScore = 400;
-    private static int tryGemsTotal = 5;
-    private static int tryGemsTaken = 5;
+    private static int tryCoresTotal = 5;
+    private static int tryCoresTaken = 5;
 
     // The row buttons only note what was asked; the list itself is changed after everything has been drawn.
     private bool pendingAddRow;
@@ -76,7 +76,7 @@ public class RankSettingsEditor : Editor
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Targets per room", EditorStyles.boldLabel);
         EditorGUILayout.HelpBox(
-            "One row per room. Type only what is different for that room: a box left at 0 (Gems: -1) uses the default targets above. " +
+            "One row per room. Type only what is different for that room: a box left at 0 (Cores: -1) uses the default targets above. " +
             "The other tiers are worked out from your numbers in the same proportions as the defaults, and the grey text under each row shows exactly what you get. " +
             "Open 'More' on a row to set a stage or to type every number yourself.",
             MessageType.None);
@@ -116,7 +116,7 @@ public class RankSettingsEditor : Editor
             {
                 Field("Fast s", par, 42, 48);
                 Field("High", top, 32, 52);
-                Field("Gems", gems, 36, 36);
+                Field("Cores", gems, 36, 36);
             }
             else
             {
@@ -191,15 +191,15 @@ public class RankSettingsEditor : Editor
         RankTargetOverride current = ReadRow(row);
         RankTargets t = current.Resolve(settings.defaults);
 
-        string gemText;
-        if (t.totalCollectables == 0) gemText = " (no gems in this room)";
-        else if (t.totalCollectables > 0) gemText = " and all " + t.totalCollectables + " gems";
-        else gemText = " and every gem";
+        string coreText;
+        if (t.totalCollectables == 0) coreText = " (no cores in this room)";
+        else if (t.totalCollectables > 0) coreText = " and all " + t.totalCollectables + " cores";
+        else coreText = " and every core";
 
         string start = current.IsBlank ? "Uses the defaults.  " : "";
 
         return start +
-               "P: " + RankCalc.FormatTime(t.fastSeconds) + " or faster, " + RankCalc.FormatScore(t.highScore) + "+ points" + gemText + ".   " +
+               "P: " + RankCalc.FormatTime(t.fastSeconds) + " or faster, " + RankCalc.FormatScore(t.highScore) + "+ points" + coreText + ".   " +
                "A: same time, " + RankCalc.FormatScore(t.mediumScore) + "+ points.\n" +
                "Time    FAST <= " + RankCalc.FormatTime(t.fastSeconds) + "    GOOD <= " + RankCalc.FormatTime(t.mediumSeconds) +
                "    SLOW <= " + RankCalc.FormatTime(t.slowSeconds) + "\n" +
@@ -259,13 +259,13 @@ public class RankSettingsEditor : Editor
         tryRoom = Mathf.Max(0, EditorGUILayout.IntField("Room", tryRoom));
         trySeconds = Mathf.Max(0f, EditorGUILayout.FloatField("Time (seconds)", trySeconds));
         tryScore = Mathf.Max(0, EditorGUILayout.IntField("Score (all players)", tryScore));
-        tryGemsTotal = Mathf.Max(0, EditorGUILayout.IntField("Gems in the room", tryGemsTotal));
-        tryGemsTaken = Mathf.Clamp(EditorGUILayout.IntField("Gems taken", tryGemsTaken), 0, tryGemsTotal);
+        tryCoresTotal = Mathf.Max(0, EditorGUILayout.IntField("Cores in the room", tryCoresTotal));
+        tryCoresTaken = Mathf.Clamp(EditorGUILayout.IntField("Cores taken", tryCoresTaken), 0, tryCoresTotal);
 
         RankTargets t = settings.TargetsFor(tryStage, tryRoom);
         int timeTier;
         int scoreTier;
-        LevelRank rank = RankCalc.Compute(settings, t, trySeconds, tryScore, tryGemsTaken, tryGemsTotal, out timeTier, out scoreTier);
+        LevelRank rank = RankCalc.Compute(settings, t, trySeconds, tryScore, tryCoresTaken, tryCoresTotal, out timeTier, out scoreTier);
 
         EditorGUILayout.HelpBox(
             "Rank " + rank + "  (" + RankCalc.Word((int)rank) + ")      time: " + RankCalc.TimeTierName(timeTier) + "      score: " + RankCalc.ScoreTierName(scoreTier),

@@ -8,12 +8,13 @@ using UnityEngine.UI;
 /// SCANNER LENS (built by SwordController; nothing to add by hand, but the shader must be in a Resources folder, see ScannerGray.shader).
 ///
 ///   Tap   the lens turns on for a few seconds (tap again to turn it off early): the stage goes black and white, traps are red and
-///         every collectable gets an arrow pointing at it. The game keeps running.
+///         every collectable (an energy core, or a ScorePickup) gets an arrow pointing at it. The game keeps running.
 ///   Hold  the same, and after a short moment the whole stage FREEZES: foes, traps, cooldowns, everything except the pause screen,
 ///         and nothing can hurt anybody. The camera is yours: use the pan keys to look around the stage. Let go to carry on.
 ///
-/// How it finds things: a ScannerMarker on an object wins. Otherwise an object counts as a trap / collectable when its layer is ticked
-/// in Trap Layers / Collectable Layers, or when its name (or its parent's) contains one of the words in Trap Names / Collectable Names.
+/// How it finds things: a ScannerMarker on an object wins. An EnergyCore or a ScorePickup (on the object or one of its parents) is always a
+/// collectable. Otherwise an object counts as a trap / collectable when its layer is ticked in Trap Layers / Collectable Layers, or when its
+/// name (or its parent's) contains one of the words in Trap Names / Collectable Names. A core that has been taken loses its arrow.
 /// </summary>
 public class ScannerLensTool : PlayerTool
 {
@@ -59,8 +60,8 @@ public class ScannerLensTool : PlayerTool
         public LayerMask collectableLayers = 0;
         [Tooltip("An object whose name (or whose parent's name) contains one of these words is a trap. Not case sensitive.")]
         public string[] trapNames = { "trap", "spike", "laser", "arrow", "turret" };
-        [Tooltip("An object whose name (or whose parent's name) contains one of these words is a collectable. Not case sensitive.")]
-        public string[] collectableNames = { "collect", "pickup", "coin", "gem", "key", "item" };
+        [Tooltip("An object whose name (or whose parent's name) contains one of these words is a collectable. Not case sensitive. (Energy cores and score pickups are found by their script, whatever they are called.)")]
+        public string[] collectableNames = { "core", "energy", "collect", "pickup", "key", "item" };
     }
 
     private enum ScanKind { None, Trap, Collectable }
@@ -96,6 +97,9 @@ public class ScannerLensTool : PlayerTool
     private readonly Dictionary<SpriteRenderer, Color> originalColors = new Dictionary<SpriteRenderer, Color>();
     private readonly Dictionary<Transform, Cls> cache = new Dictionary<Transform, Cls>();
     private readonly List<Transform> collectables = new List<Transform>();
+    // Same order as "collectables": the core / pickup script on each one (or null), so the arrow can vanish once it is taken without a lookup every frame.
+    private readonly List<EnergyCore> collectableCores = new List<EnergyCore>();
+    private readonly List<ScorePickup> collectablePickups = new List<ScorePickup>();
     private readonly HashSet<Transform> seen = new HashSet<Transform>();
 
     private GameObject overlayRoot;
@@ -361,8 +365,7 @@ public class ScannerLensTool : PlayerTool
         originals.Clear();
         originalColors.Clear();
         cache.Clear();
-        collectables.Clear();
-        seen.Clear();
+        ClearCollectables();
         EnsureMaterials();
         Rescan();
         rescanTimer = s.rescanInterval;
@@ -389,8 +392,7 @@ public class ScannerLensTool : PlayerTool
         originalColors.Clear();
 
         cache.Clear();
-        collectables.Clear();
-        seen.Clear();
+        ClearCollectables();
         ResetCamera();
         if (overlayRoot != null) overlayRoot.SetActive(false);
     }
@@ -443,7 +445,12 @@ public class ScannerLensTool : PlayerTool
 
             Cls c = Classify(r.transform);
             bool trap = c.kind == ScanKind.Trap;
-            if (c.kind == ScanKind.Collectable && c.root != null && seen.Add(c.root)) collectables.Add(c.root);
+            if (c.kind == ScanKind.Collectable && c.root != null && seen.Add(c.root))
+            {
+                collectables.Add(c.root);
+                collectableCores.Add(c.root.GetComponent<EnergyCore>());
+                collectablePickups.Add(c.root.GetComponent<ScorePickup>());
+            }
 
             if (grayMat != null)
             {
@@ -472,6 +479,14 @@ public class ScannerLensTool : PlayerTool
         }
     }
 
+    private void ClearCollectables()
+    {
+        collectables.Clear();
+        collectableCores.Clear();
+        collectablePickups.Clear();
+        seen.Clear();
+    }
+
     private Cls Classify(Transform t)
     {
         Cls known;
@@ -491,6 +506,14 @@ public class ScannerLensTool : PlayerTool
                 {
                     if (marker.kind == ScannerMarker.Kind.Ignore) break;
                     result.kind = marker.kind == ScannerMarker.Kind.Trap ? ScanKind.Trap : ScanKind.Collectable;
+                    result.root = cur;
+                    break;
+                }
+
+                // Energy cores and score pickups are collectables by their script, so the scanner needs no names or layers for them.
+                if (cur.GetComponent<EnergyCore>() != null || cur.GetComponent<ScorePickup>() != null)
+                {
+                    result.kind = ScanKind.Collectable;
                     result.root = cur;
                     break;
                 }
@@ -645,6 +668,8 @@ public class ScannerLensTool : PlayerTool
         {
             Transform t = collectables[i];
             if (t == null || !t.gameObject.activeInHierarchy) continue;
+            if (collectableCores[i] != null && collectableCores[i].Collected) continue;     // a taken core has no arrow
+            if (collectablePickups[i] != null && collectablePickups[i].IsCollected) continue;
 
             Vector3 screen = cam.WorldToScreenPoint(t.position);
             Vector2 sp = new Vector2(screen.x, screen.y);

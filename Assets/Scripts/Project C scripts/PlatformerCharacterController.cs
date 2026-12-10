@@ -13,6 +13,11 @@ using UnityEngine;
 /// Jump feel: you can still jump a moment after walking off a ledge (Coyote Time), a jump pressed just before
 /// landing still happens (Jump Buffer), letting go early gives a short hop, and falling is a bit heavier than rising.
 ///
+/// Input and physics are kept apart: Update only READS the player (run toggle, move direction, jump pressed / released: button presses are
+/// per-frame events and would be missed in FixedUpdate) and does the animator, facing and footsteps. FixedUpdate, the physics step, is the only
+/// place that touches the Rigidbody2D: the ground check, coyote time, the jump buffer, double jumps, sprint speed, gravity and the velocity.
+/// Jump Buffer and Coyote Time are still in seconds and still work the same; a press is remembered until a physics step has seen it.
+///
 /// Optional Animator parameters, only set if they exist on your Animator (no error if they don't):
 ///   IsMoving (bool)   IsGrounded (bool)   VelocityY (float)   Jump (trigger)
 ///
@@ -99,8 +104,12 @@ public class PlatformerCharacterController : MonoBehaviour
     private bool isSprinting;
     private bool facingRight = true;
     private int airJumpsLeft;
-    private float lastGroundedTime = float.NegativeInfinity;
-    private float lastJumpPressedTime = float.NegativeInfinity;
+    private float lastGroundedTime = float.NegativeInfinity;   // Time.fixedTime of the last physics step that stood on ground
+
+    // Sampled by Update, used by FixedUpdate.
+    private float moveInput;           // -1..1 sideways, already 0 while the player is locked
+    private float jumpBuffer;          // seconds a jump press is still remembered (counted down by the physics step)
+    private bool jumpReleased;         // jump let go since the last physics step
 
     // Footstep state
     private float basePitch = 1f;
@@ -173,6 +182,14 @@ public class PlatformerCharacterController : MonoBehaviour
         }
     }
 
+    // Starts clean after being switched back on (a pause or a menu must not leave a stale press, release or direction behind).
+    private void OnEnable()
+    {
+        moveInput = 0f;
+        jumpBuffer = 0f;
+        jumpReleased = false;
+    }
+
     // Switched off by PauseManager / a menu while running: stop sideways motion instead of sliding on.
     private void OnDisable()
     {
@@ -186,22 +203,12 @@ public class PlatformerCharacterController : MonoBehaviour
         wasStepping = false;
     }
 
-    // ------------------------------------------------------------ main loop
+    // ------------------------------------------------------------ main loop: read input (Update), move the body (FixedUpdate)
 
+    // Every frame: only what has to be read per frame, plus the things you see and hear. Nothing here writes to the Rigidbody2D.
     private void Update()
     {
-        Vector2 v = Velocity;
-
-        // Ground: standing on something, and not on the way up.
-        grounded = CheckGround(v.y);
-        if (grounded)
-        {
-            lastGroundedTime = Time.time;
-            airJumpsLeft = airJumps;
-        }
-
         bool locked = input.Locked;
-        float moveX = 0f;
 
         if (!locked)
         {
@@ -209,50 +216,78 @@ public class PlatformerCharacterController : MonoBehaviour
             isSprinting = input.ResolveRun(sprintToggle, isSprinting);
 
             float raw = input.Move.x;
-            moveX = analogMovement ? raw : (raw > 0.01f ? 1f : (raw < -0.01f ? -1f : 0f));
+            moveInput = analogMovement ? raw : (raw > 0.01f ? 1f : (raw < -0.01f ? -1f : 0f));
 
-            if (input.JumpPressed) lastJumpPressedTime = Time.time;
+            // A press is remembered for Jump Buffer seconds, and always long enough for one physics step to see it.
+            if (input.JumpPressed) jumpBuffer = Mathf.Max(jumpBufferTime, Time.fixedDeltaTime);
         }
-
-        // Letting go while still rising cuts the jump short. (Reads the release even if a menu just locked the player.)
-        if (input.JumpReleased && v.y > 0f) v.y *= jumpCutMultiplier;
-
-        // Jump: a recent press, and either on the ground / just left it (coyote), or an air jump to spend.
-        if (!locked && Time.time - lastJumpPressedTime <= jumpBufferTime)
+        else
         {
-            bool coyote = Time.time - lastGroundedTime <= coyoteTime;
-            if (coyote || airJumpsLeft > 0)
-            {
-                if (!coyote) airJumpsLeft--;
-                v.y = jumpSpeed;
-                lastJumpPressedTime = float.NegativeInfinity;   // this press is used up
-                lastGroundedTime = float.NegativeInfinity;      // and there is no second coyote jump
-                grounded = false;
-                SetTrigger("Jump");
-            }
+            moveInput = 0f;
         }
 
-        // What the physics actually did last step, for the footsteps (pushing into a wall stays silent).
-        float actualX = v.x;
-        float currentSpeed = isSprinting ? speed * sprintMultiplier : speed;
+        // Let go of jump: the next physics step cuts the jump short if the character is still rising. (Read even if a menu just locked the player.)
+        if (input.JumpReleased) jumpReleased = true;
 
-        v.x = moveX * currentSpeed;
-        if (v.y < -maxFallSpeed) v.y = -maxFallSpeed;
-
-        // Heavier on the way down.
-        rb.gravityScale = (!grounded && v.y < -0.01f) ? baseGravity * fallGravityMultiplier : baseGravity;
-        Velocity = v;
-
-        // Facing.
+        // Facing, animator and footsteps follow what the player is asking for and what the physics did.
+        float moveX = moveInput;
         if (moveX > 0.01f) SetFacing(true);
         else if (moveX < -0.01f) SetFacing(false);
 
         bool moving = Mathf.Abs(moveX) > 0.01f;
         SetBool("IsMoving", moving);
         SetBool("IsGrounded", grounded);
-        SetFloat("VelocityY", v.y);
+        SetFloat("VelocityY", Velocity.y);
 
-        HandleFootsteps(moving && grounded && Mathf.Abs(actualX) > currentSpeed * 0.1f);
+        // What the physics actually did (pushing into a wall stays silent).
+        float currentSpeed = isSprinting ? speed * sprintMultiplier : speed;
+        HandleFootsteps(moving && grounded && Mathf.Abs(Velocity.x) > currentSpeed * 0.1f);
+    }
+
+    // Every physics step: the only place the Rigidbody2D's velocity and gravity are written.
+    private void FixedUpdate()
+    {
+        float dt = Time.fixedDeltaTime;
+        Vector2 v = Velocity;
+
+        // Ground: standing on something, and not on the way up.
+        grounded = CheckGround(v.y);
+        if (grounded)
+        {
+            lastGroundedTime = Time.fixedTime;
+            airJumpsLeft = airJumps;
+        }
+
+        bool locked = input.Locked;
+
+        // Jump: a recent press, and either on the ground / just left it (coyote), or an air jump to spend.
+        if (!locked && jumpBuffer > 0f)
+        {
+            bool coyote = Time.fixedTime - lastGroundedTime <= coyoteTime;
+            if (coyote || airJumpsLeft > 0)
+            {
+                if (!coyote) airJumpsLeft--;
+                v.y = jumpSpeed;
+                jumpBuffer = 0f;                                // this press is used up
+                lastGroundedTime = float.NegativeInfinity;      // and there is no second coyote jump
+                grounded = false;
+                SetTrigger("Jump");
+            }
+        }
+        jumpBuffer = Mathf.Max(0f, jumpBuffer - dt);
+
+        // Letting go while still rising cuts the jump short. Done after the jump above, so a tap that is over before the physics step sees it
+        // still gives the short hop.
+        if (jumpReleased && v.y > 0f) v.y *= jumpCutMultiplier;
+        jumpReleased = false;
+
+        float currentSpeed = isSprinting ? speed * sprintMultiplier : speed;
+        v.x = (locked ? 0f : moveInput) * currentSpeed;
+        if (v.y < -maxFallSpeed) v.y = -maxFallSpeed;
+
+        // Heavier on the way down.
+        rb.gravityScale = (!grounded && v.y < -0.01f) ? baseGravity * fallGravityMultiplier : baseGravity;
+        Velocity = v;
     }
 
     // ------------------------------------------------------------ ground check

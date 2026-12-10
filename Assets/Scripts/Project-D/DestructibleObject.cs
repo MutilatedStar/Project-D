@@ -12,7 +12,7 @@ using Ilumisoft.HealthSystem;
 ///
 /// What counts as ONE hit:
 ///   Sword and Grapple Arm swipe   one swing / spin that touches it (the same swing never counts twice). SwordController calls HitByBlade().
-///   Pulse Beam                    one hit every Object Hit Interval seconds while the beam rests on it (faster the longer it is held).
+///   Pulse Wave                    does not break things (it hurts foes and drones and pushes crates).
 ///   Magic Boots                   a dash that runs into it (a super dash is worth more hits). Not the Bubble Shield or the Scanner Lens.
 ///   Grapple Arm hook              the hook landing on it (instead of pulling the player to it). Tools call HitByTool().
 /// A hit that does not break it fires On Hit and flashes its sprite white for a moment.
@@ -287,7 +287,7 @@ public class DestructibleObject : MonoBehaviour
     }
 
     /// <summary>
-    /// For tools that are not a sweeping blade (Pulse Beam, Magic Boots dash, Grapple hook): hits the thing that "touched" belongs to.
+    /// For tools that are not a sweeping blade (Magic Boots dash, Grapple hook): hits the thing that "touched" belongs to.
     /// "contactPoint" is where the tool touched it (RaycastHit2D.point) and "direction" the way the tool was travelling: on a Tilemap
     /// the two pick the tile. "hits" is how many hits this touch is worth; "hitKey" works as in HitByBlade.
     /// Returns how many things BROKE (0 if it only took a hit).
@@ -315,7 +315,7 @@ public class DestructibleObject : MonoBehaviour
     }
 
     /// <summary>
-    /// For a tool that must tell a breakable from a wall BEFORE it hits (the Pulse Beam, the Grapple hook): would HitByTool() with these
+    /// For a tool that must tell a breakable from a wall BEFORE it hits (the Grapple hook): would HitByTool() with these
     /// arguments hit something that can break? False for a wall tile on a Tilemap that also holds crates, so the hook can still pull the player to it.
     /// </summary>
     public bool IsBreakableAt(Collider2D touched, Vector2 contactPoint, Vector2 direction)

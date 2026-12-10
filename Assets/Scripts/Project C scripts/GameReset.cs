@@ -33,7 +33,7 @@ public static class GameReset
     {
         CoopScore.ResetAll();
         ScoreController.ResetScore();
-        LevelResults.NotifyScoresReset();   // a Retry (or a fresh start) also starts the room's timer and gem count over
+        LevelResults.NotifyScoresReset();   // a Retry (or a fresh start) also starts the room's timer and core count over
     }
 
     /// <summary>

@@ -5,11 +5,11 @@ using UnityEngine;
 /// Add it to ANY object in the scene (Add Component > Toolbar Fallback Hud). One is enough.
 ///
 /// It draws one row of slots for every player that really exists (it asks SwordController.All, so a removed Player 2 is simply not drawn):
-///   Slot 1 = Frost Sword, then Scanner Lens, Magic Boots, Pulse Beam, Grapple Arm, Bubble Shield.
+///   Slot 1 = Frost Sword, then Scanner Lens, Magic Boots, Pulse Wave, Grapple Arm, Bubble Shield.
 ///   Bright border   the slot in the player's hand
 ///   Dimmed slot     a tool this player has not unlocked yet
 ///   Dark cover      the cooldown, draining away from the top
-///   Bar under slot  hold / charge progress (Pulse Beam, Scanner Lens, Grapple)
+///   Bar under slot  hold / charge progress (Pulse Wave, Scanner Lens, Grapple)
 ///   White squares   dash charges (Magic Boots)
 ///   Timer above     a running buff (SPD boots, SHLD bubble, LENS scan)
 /// Player 1 is bottom left, Player 2 bottom right, Players 3 and 4 sit above them.

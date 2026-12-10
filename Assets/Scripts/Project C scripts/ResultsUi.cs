@@ -8,7 +8,7 @@ using TMPro;
 
 /// <summary>
 /// The two screens of the rank system, built in code (like the PVP result screen) so there is nothing to add to a scene:
-///   ROOM PANEL   the drop-down that slides in from the top when every player is on the door: time, gems and score count up, the rank
+///   ROOM PANEL   the drop-down that slides in from the top when every player is on the door: time, cores and score count up, the rank
 ///                letter stamps in, then the previous best and the buttons appear.
 ///   WIN SCREEN   after the last room: Player 1's total score, Player 2's total score, the overall rank and each room's rank.
 /// LevelResults decides WHEN they show and what the numbers are; this file only draws them.
@@ -173,16 +173,16 @@ public static class ResultsUi
         time.value.text = RankCalc.FormatTime(0f);
         SetNote(time, RankCalc.TimeTierName(v.timeTier), TierColor(v.timeTier), "FAST = UNDER " + RankCalc.FormatTime(v.fastSeconds));
 
-        // GEMS
-        Row gems = MakeRow(p, card.transform, "COLLECTABLES", rowX, 300f, rowW, rowH, StageUi.Violet);
-        gems.target = v.collected;
-        int totalGems = v.total;
-        gems.format = x => Mathf.RoundToInt(x) + " / " + totalGems;
-        gems.value.text = "0 / " + totalGems;
-        bool allGems = v.total <= 0 || v.collected >= v.total;
-        if (v.total <= 0) SetNote(gems, "NO GEMS HERE", StageUi.TextDim, "");
-        else if (allGems) SetNote(gems, "ALL OF THEM", StageUi.Green, "NEEDED FOR P");
-        else SetNote(gems, "MISSED " + (v.total - v.collected), StageUi.Orange, "NEEDED FOR P");
+        // CORES (the room's collectables)
+        Row cores = MakeRow(p, card.transform, "CORES", rowX, 300f, rowW, rowH, StageUi.Violet);
+        cores.target = v.collected;
+        int totalCores = v.total;
+        cores.format = x => Mathf.RoundToInt(x) + " / " + totalCores;
+        cores.value.text = "0 / " + totalCores;
+        bool allCores = v.total <= 0 || v.collected >= v.total;
+        if (v.total <= 0) SetNote(cores, "NO CORES HERE", StageUi.TextDim, "");
+        else if (allCores) SetNote(cores, "ALL OF THEM", StageUi.Green, "NEEDED FOR P");
+        else SetNote(cores, "MISSED " + (v.total - v.collected), StageUi.Orange, "NEEDED FOR P");
 
         // SCORE
         string who = "";
@@ -288,9 +288,9 @@ public static class ResultsUi
         p.extras = MakeGroup(card.transform, "Extras");
         StageUi.Stretch((RectTransform)p.extras.transform);
 
-        string gemText = v.total > 0 ? v.collected + " / " + v.total : "-";
+        string coreText = v.total > 0 ? v.collected + " / " + v.total : "-";
         string team = "TEAM  <color=#" + ColorUtility.ToHtmlStringRGB(StageUi.Text) + ">" + RankCalc.FormatScore(v.team) + "</color>      TIME  " +
-                      RankCalc.FormatTime(v.seconds) + "      COLLECTABLES  " + gemText;
+                      RankCalc.FormatTime(v.seconds) + "      CORES  " + coreText;
         TextMeshProUGUI teamLine = StageUi.Label("Team", p.extras.transform, team, 30f, StageUi.TextDim, TextAlignmentOptions.Center, FontStyles.Bold);
         StageUi.Top(teamLine.rectTransform, new Vector2(width - 100f, 46f), 556f);
 

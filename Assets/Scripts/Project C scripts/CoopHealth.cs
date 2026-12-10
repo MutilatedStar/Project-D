@@ -140,18 +140,39 @@ namespace Ilumisoft.HealthSystem
             if (_mirroring || !CoopRules.SharedDamage) return;
 
             _mirroring = true;
+            List<CoopHealth> everyone = TakeSnapshot();
             try
             {
                 // The FULL hit goes to everyone else, even if it killed this player with damage to spare.
-                foreach (CoopHealth other in Players.ToArray())
+                for (int i = 0; i < everyone.Count; i++)
                 {
+                    CoopHealth other = everyone[i];
                     if (other != null && other != this) other.ApplyDamage(damage);
                 }
             }
             finally
             {
+                ReturnSnapshot(everyone);
                 _mirroring = false;
             }
+        }
+
+        // A copy of Players to walk through: damage can end in a death handler that adds or removes players while the loop runs, so the loop must not
+        // read the live list. The copies are reused (no ToArray() garbage on every hit); one is taken per call that is running at the same time, so
+        // a hit that causes another hit (a handler that hurts someone) never shares a copy with the loop that is still going.
+        private static readonly Stack<List<CoopHealth>> snapshotPool = new Stack<List<CoopHealth>>();
+
+        private static List<CoopHealth> TakeSnapshot()
+        {
+            List<CoopHealth> list = snapshotPool.Count > 0 ? snapshotPool.Pop() : new List<CoopHealth>(4);
+            list.AddRange(Players);
+            return list;
+        }
+
+        private static void ReturnSnapshot(List<CoopHealth> list)
+        {
+            list.Clear();
+            snapshotPool.Push(list);
         }
 
         /// <summary>
@@ -171,9 +192,28 @@ namespace Ilumisoft.HealthSystem
         // and Grace don't save them, and it isn't passed round as a hit. The last one to fall raises TeamWiped through HandleEmpty as usual.
         private void KillTheRest()
         {
-            foreach (CoopHealth other in Players.ToArray())
+            KillOthers(this);
+        }
+
+        /// <summary>
+        /// Kills every living player that counts except "dead" (ForceKill, so Invincible / Airborne / Grace don't save them and it is not passed round
+        /// as a hit). The loop runs over a copy of Players, so a death handler that changes the list cannot upset it. FloorManager uses this for a
+        /// player who blows up, so both deaths follow the same Hard-difficulty rule.
+        /// </summary>
+        public static void KillOthers(CoopHealth dead)
+        {
+            List<CoopHealth> everyone = TakeSnapshot();
+            try
             {
-                if (other != null && other != this && other.IsAlive && CoopRules.Counts(other.PlayerNumber)) other.ForceKill();
+                for (int i = 0; i < everyone.Count; i++)
+                {
+                    CoopHealth other = everyone[i];
+                    if (other != null && other != dead && other.IsAlive && CoopRules.Counts(other.PlayerNumber)) other.ForceKill();
+                }
+            }
+            finally
+            {
+                ReturnSnapshot(everyone);
             }
         }
 

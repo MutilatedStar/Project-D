@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>Which gadget a slot holds. Sword = the Frost Sword (the one sword that stays).</summary>
-public enum ToolKind { Sword, ScannerLens, MagicBoots, PulseBeam, GrappleArm, BubbleShield }
+public enum ToolKind { Sword, ScannerLens, MagicBoots, PulseWave, GrappleArm, BubbleShield }
 
 /// <summary>The numbers every tool has in common. Each tool's own Settings class builds on this one.</summary>
 [System.Serializable]
@@ -23,7 +23,7 @@ public class ToolSettings
 
 /// <summary>
 /// One gadget on the player. SwordController builds the tools itself and calls them, so there is nothing to add by hand.
-/// A tool only reads the Attack button (tap / hold) and, for the Pulse Beam, the previous / next buttons.
+/// A tool only reads the Attack button (tap / hold).
 /// </summary>
 public abstract class PlayerTool
 {
@@ -58,10 +58,8 @@ public abstract class PlayerTool
 
     // ---- for the controller ----------------------------------------------------------------------------
 
-    /// <summary>True while the player must not switch to another tool (a dash, a held beam, a frozen scan...).</summary>
+    /// <summary>True while the player must not switch to another tool (a dash, a charging wave, a frozen scan...).</summary>
     public virtual bool IsBusy { get { return false; } }
-    /// <summary>True while the previous / next buttons mean something else for this tool (moving a held object).</summary>
-    public virtual bool WantsSwitchKeys { get { return false; } }
 
     public virtual void OnEquipped() { }
     public virtual void OnUnequipped() { }
@@ -166,7 +164,7 @@ internal static class ToolDraw
 }
 
 /// <summary>
-/// One object a tool is moving around (a crate the Pulse Beam holds, a block the Grapple Arm reels in). While it is carried
+/// One object a tool is moving around (a block the Grapple Arm reels in). While it is carried
 /// it can't push the player, and it stops at walls instead of passing through them.
 /// </summary>
 internal class CarriedObject
