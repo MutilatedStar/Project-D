@@ -46225,32 +46225,27 @@ MonoBehaviour:
     partialNameMatch: 1
     climbSpeedFactor: 0.7
     climbProbeDistance: 0.6
-  pulseBeam:
-    toolName: Pulse Beam
+  pulseWave:
+    toolName: Pulse Wave
     unlockedAtStart: 1
     icon: {fileID: 0}
     color: {r: 0.85, g: 0.5, b: 1, a: 1}
-    shortLabel: BEAM
-    holdThreshold: 0.3
-    tapMinTime: 0.12
-    maxHoldTime: 5
-    tapCooldown: 0.2
-    cooldown: 0.5
-    tapLength: 4
-    tapWidth: 0.3
+    shortLabel: WAVE
+    holdThreshold: 0.45
+    tapCooldown: 0.45
+    cooldown: 1.1
+    tapRadius: 2.6
+    tapSeconds: 0.35
     tapDamage: 6
-    tapKnockback: 0.3
-    holdLength: 7
-    holdWidth: 1
-    holdDamagePerSecond: 35
-    tickTime: 0.15
-    tickKnockback: 0.12
-    minHoldDistance: 0.9
-    maxHoldDistance: 4.5
-    holdStep: 0.5
-    carrySpeed: 14
-    beamColor: {r: 0.85, g: 0.5, b: 1, a: 1}
-    coreColor: {r: 1, g: 0.95, b: 1, a: 1}
+    tapKnockback: 0.4
+    holdRadius: 5
+    holdSeconds: 0.6
+    holdDamage: 16
+    holdKnockback: 1.1
+    pushObjects: 1
+    pushSpeed: 7
+    waveColor: {r: 0.85, g: 0.5, b: 1, a: 1}
+    glowColor: {r: 0.95, g: 0.8, b: 1, a: 1}
   grappleArm:
     toolName: Grapple Arm
     unlockedAtStart: 1
@@ -70521,6 +70516,18 @@ MonoBehaviour:
   damage: 10
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000035
 SpriteRenderer:
   serializedVersion: 3
@@ -70636,6 +70643,18 @@ MonoBehaviour:
   damage: 10
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000039
 SpriteRenderer:
   serializedVersion: 3
@@ -87410,6 +87429,18 @@ MonoBehaviour:
   damage: 10
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000116
 SpriteRenderer:
   serializedVersion: 3
@@ -95701,7 +95732,7 @@ Tilemap:
     m_Data: {fileID: 1304693676, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 593
+    m_RefCount: 781
     m_Data:
       e00: 1
       e01: 0
@@ -95721,7 +95752,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 593
+    m_RefCount: 781
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -106552,6 +106583,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000186
 SpriteRenderer:
   serializedVersion: 3
@@ -117796,6 +117839,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000243
 SpriteRenderer:
   serializedVersion: 3
@@ -117911,6 +117966,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000247
 SpriteRenderer:
   serializedVersion: 3
@@ -118026,6 +118093,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000251
 SpriteRenderer:
   serializedVersion: 3
@@ -118141,6 +118220,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000255
 SpriteRenderer:
   serializedVersion: 3
@@ -141651,6 +141742,18 @@ MonoBehaviour:
   damage: 12
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000335
 SpriteRenderer:
   serializedVersion: 3
@@ -141766,6 +141869,18 @@ MonoBehaviour:
   damage: 10
   hitCooldown: 0.9
   logHits: 0
+  chasePlayers: 1
+  spotRadius: 5
+  loseRadius: 8
+  chaseSpeed: 3.4
+  leashRadius: 9
+  loseSeconds: 1.5
+  needLineOfSight: 1
+  sightInterval: 0.2
+  alertColor: {r: 1, g: 0.35, b: 0.25, a: 1}
+  destroyable: 1
+  health: 30
+  hitKnockback: 0.35
 --- !u!212 &7300000339
 SpriteRenderer:
   serializedVersion: 3
