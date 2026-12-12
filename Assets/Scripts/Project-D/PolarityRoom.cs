@@ -10,16 +10,17 @@ using Ilumisoft.HealthSystem;
 /// ONE POLARITY SHIFT ROOM. Put it on the same object as that room's StageDefinition (the Polarity Shift > Build Rooms tool does this for all five).
 /// The stage system stays in charge of the room list, the stage-select cards, the spawn point and the saved ranks; this adds what a room needs to PLAY:
 ///
-///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself from its map (PolarityRoomLibrary): crates, plates, the barrier door,
-///             core, hatch, charger, electric floor, arrow traps and the bevelled wall corners, drawn with the Tile Palette sprites (PolarityTileSet).
+///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself: from its map (PolarityRoomLibrary) the crates, charger, electric floor,
+///             arrow traps and the bevelled wall corners, and from its Stage Definition the exit hatch, the pressure plate doors (with their plates) and the energy cores,
+///             all drawn with the Tile Palette sprites (PolarityTileSet).
 ///             The FLOOR AND WALLS are painted Tilemaps in the scene (a "Grid" child of the room object, with "Floor" and "Walls" tilemaps, made from the Tile Palette).
 ///             At start the walls are merged into one smooth composite collider so crates never snag on tile seams.
 ///             If a room has no painted Grid, it draws its own floor and walls from the same map instead, so it still works.
 ///             The other rooms stay empty.
 ///   WIRE      It gives the robot the magnetic pulse and the battery drain (HealthDrain), opens the HUD, and switches the old chasing-foe spawner OFF
 ///             (Polarity Shift has no chasing enemies; hazards are fixed).
-///   RESTART   Backspace, or Retry on the Lights Out screen: the whole room is destroyed and rebuilt from the map, so crates are home, the plate and door are reset,
-///             the core is back, arrows in flight are gone and nothing can be left over. Health and position reset; this attempt's score and cores are taken back.
+///   RESTART   Backspace, or Retry on the Lights Out screen: the whole room is destroyed and rebuilt from the map and the Stage Definition, so crates are home, the plate and door
+///             are reset, every core is back, arrows in flight are gone and nothing can be left over. Health and position reset; this attempt's score and cores are taken back.
 ///   FINISH    The exit hatch calls CompleteRoom: completion points, then the EXISTING LevelResults screen (rank + saved best), then the next room (a scene reload
 ///             with the next stage picked, so every room starts from a clean scene) or, after Reactor Core, the run summary.
 ///   HARD      After three minutes in a room on Hard, danger mode switches on (DifficultyRules.SetDanger): hazard damage goes to 4x and the robot turns red.
@@ -34,9 +35,6 @@ public class PolarityRoom : MonoBehaviour
     public static PolarityRoom Current { get; private set; }
 
     [SerializeField, Range(1, 5)] private int roomNumber = 1;
-
-    // ExitHatch.Setup takes the trigger radius. The hatch's built-in value was 0.55, so rooms built from the layout letters keep exactly that.
-    private const float HatchTriggerRadius = 0.55f;
 
     public int RoomNumber { get { return roomNumber; } }
     public string RoomName { get { return layout != null ? layout.Name : name; } }
@@ -341,10 +339,9 @@ public class PolarityRoom : MonoBehaviour
         CompositeCollider2D composite = wallRoot.AddComponent<CompositeCollider2D>();
         composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
 
-        List<PressurePlate> plates = new List<PressurePlate>();
-        BarrierDoor door = null;
-        GameObject doorObject = null;
-        StartWorld = Cell(1, 1);
+        // Where the robot starts (a restart puts it back here): the stage's Player 1 spawn marker.
+        if (stage != null) StartWorld = (Vector2)stage.SpawnFor(1);
+        else StartWorld = Cell(1, 1);
 
         for (int y = 0; y < gridH; y++)
         {
@@ -371,20 +368,7 @@ public class PolarityRoom : MonoBehaviour
 
                 switch (c)
                 {
-                    case 'P': StartWorld = pos; break;
                     case 'C': BuildCrate(root, pos); break;
-                    case 'T': plates.Add(BuildPlate(root, pos)); break;
-                    case 'D':
-                        if (door == null)
-                        {
-                            doorObject = new GameObject("Barrier Door");
-                            doorObject.transform.SetParent(root, false);
-                            door = doorObject.AddComponent<BarrierDoor>();
-                        }
-                        door.AddCell(pos);
-                        break;
-                    case 'K': Spawn<EnergyCore>(root, "Energy Core", pos); CoreCount++; break;
-                    case 'X': Spawn<ExitHatch>(root, "Exit Hatch", pos).Setup(this, HatchTriggerRadius); break;
                     case 'S': Spawn<ChargingStation>(root, "Charging Station", pos); break;
                     case 'E': Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
                     case 'e': Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
@@ -392,8 +376,77 @@ public class PolarityRoom : MonoBehaviour
             }
         }
 
-        if (door != null) door.Setup(plates, true);
+        BuildFromStage(root);
         composite.GenerateGeometry();
+    }
+
+    // The exit hatch, the pressure plate doors and the energy cores all come from this room's Stage Definition. Their markers are children of the stage object
+    // (not of the room contents), so a restart just reads the same markers again and builds everything fresh.
+    private void BuildFromStage(Transform root)
+    {
+        if (stage == null)
+        {
+            Debug.LogWarning("PolarityRoom: '" + name + "' has no Stage Definition, so its exit hatch, doors and energy cores were not built.", this);
+            return;
+        }
+
+        if (stage.exitHatch != null)
+        {
+            Spawn<ExitHatch>(root, "Exit Hatch", stage.exitHatch.position).Setup(this, stage.exitHatchRadius);
+        }
+        else
+        {
+            Debug.LogWarning("PolarityRoom: '" + name + "' has no exit hatch, so the room can't be finished. Press 'Add Exit Hatch' on its Stage Definition.", this);
+        }
+
+        // A plate marker listed by two doors still makes just one plate.
+        Dictionary<Transform, PressurePlate> madePlates = new Dictionary<Transform, PressurePlate>();
+        for (int d = 0; d < stage.doors.Count; d++)
+        {
+            StageDoor def = stage.doors[d];
+            if (def == null) continue;
+
+            BarrierDoor door = null;
+            for (int b = 0; b < def.doorBlocks.Count; b++)
+            {
+                Transform block = def.doorBlocks[b];
+                if (block == null) continue;
+                if (door == null) door = Spawn<BarrierDoor>(root, "Barrier Door", block.position);
+                door.AddCell(block.position);
+            }
+
+            List<PressurePlate> doorPlates = new List<PressurePlate>();
+            for (int p = 0; p < def.plates.Count; p++)
+            {
+                Transform marker = def.plates[p];
+                if (marker == null) continue;
+
+                PressurePlate plate;
+                if (!madePlates.TryGetValue(marker, out plate))
+                {
+                    plate = BuildPlate(root, marker.position);
+                    madePlates.Add(marker, plate);
+                }
+                doorPlates.Add(plate);
+            }
+
+            if (door == null)
+            {
+                if (doorPlates.Count > 0) Debug.LogWarning("PolarityRoom: '" + def.label + "' in '" + name + "' has plates but no door block, so it was left out.", this);
+                continue;
+            }
+            if (doorPlates.Count == 0) Debug.LogWarning("PolarityRoom: '" + def.label + "' in '" + name + "' has no plate, so it can never open.", this);
+
+            door.Setup(doorPlates, def.latchOpen);
+        }
+
+        for (int c = 0; c < stage.cores.Count; c++)
+        {
+            Transform marker = stage.cores[c];
+            if (marker == null) continue;
+            Spawn<EnergyCore>(root, "Energy Core", marker.position);
+            CoreCount++;
+        }
     }
 
     private static T Spawn<T>(Transform parent, string objectName, Vector2 pos) where T : Component

@@ -15,8 +15,8 @@ public sealed class PolarityRoomLayout
 
 /// <summary>
 /// The five rooms. THE MAP LEGEND (one character per tile):
-///   #  wall              .  floor             C  magnetic crate      K  energy core       S  charging station
-/// The robot start, exit hatch, barrier doors and pressure plates are NOT on the map: set them on the room's Stage Definition in the Puzzle scene.
+///   #  wall              .  floor             C  magnetic crate      S  charging station
+/// The robot start, exit hatch, barrier doors, pressure plates and energy cores are NOT on the map: set them on the room's Stage Definition in the Puzzle scene.
 ///   E  electric floor (always on)             e  electric floor (pulses off / on)
 ///   > < ^ v   arrow trap in the wall, firing that way (fixed, never aims)
 ///   1 2 3 4  bevelled wall corner: a solid triangle in the top-left / top-right / bottom-left / bottom-right of the tile
@@ -43,7 +43,7 @@ public static class PolarityRoomLibrary
                 "#..............#",
                 "####.###########",
                 "#....###########",
-                "#.K..###########",
+                "#....###########",
                 "################",
             }
         },
@@ -57,7 +57,7 @@ public static class PolarityRoomLibrary
             Rows = new string[]
             {
                 "##############",
-                "#K.###########",
+                "#..###########",
                 "#..###########",
                 "##.###########",
                 "#......#######",
@@ -89,7 +89,7 @@ public static class PolarityRoomLibrary
                 "#....................###",
                 "###############.########",
                 "##############....######",
-                "##############..K.######",
+                "##############....######",
                 "########################",
             }
         },
@@ -114,7 +114,7 @@ public static class PolarityRoomLibrary
                 "#......................###",
                 "#......................###",
                 "#################.########",
-                "################..eeK...##",
+                "################..ee....##",
                 "##########################",
             }
         },
@@ -137,7 +137,7 @@ public static class PolarityRoomLibrary
                 "#........#################",
                 "#.......................##",
                 "#.....C.................##",
-                "#.K.....................##",
+                "#.......................##",
                 "#........#################",
                 "##########################",
             }
