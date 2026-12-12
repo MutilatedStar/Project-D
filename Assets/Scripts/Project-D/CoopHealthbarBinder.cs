@@ -130,6 +130,9 @@ public class CoopHealthbarBinder : CoopHudPanel
         // the camera looks, a HUD bar can end up edge-on, which draws nothing at all.
         healthbar.AlignsWithCamera = false;
 
+        // Health text and colours (settings are on CoopHealthbarLayout).
+        if (healthbar.GetComponent<CoopHealthbarStatus>() == null) healthbar.gameObject.AddComponent<CoopHealthbarStatus>();
+
         // Hidden until the player exists, so the bar never runs without a health to read.
         healthbar.gameObject.SetActive(false);
     }

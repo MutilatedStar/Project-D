@@ -14,12 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageCatalog
   stageScene: Puzzle
   stages:
-  - id: intake-bay
-    displayName: Intake Bay
-    mode: 0
-    order: 1
-    thumbnail: {fileID: 21300000, guid: 5d89780bc95f754e4fedc1a458894ff6, type: 3}
-    description: Switch polarity, fire the pulse, and move the crate onto the plate. That opens the door. Take the core, then reach the hatch. Side hall, the Flooded Dock - cross the water by the raised bridge or hop the stepping stones, climb the terraces, and stand on a green pad to recharge.
   - id: cable-run
     displayName: Cable Run
     mode: 0

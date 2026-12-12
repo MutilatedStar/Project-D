@@ -58,6 +58,16 @@ using Ilumisoft.HealthSystem;
 ///
 /// Sprite textures do NOT need Read/Write enabled: if a texture can't be read directly, the colours are read back from the GPU.
 /// Test: in Play mode, right-click this component's header > "Rebuild Now" after you change tiles by hand.
+///
+/// PERFORMANCE: baking the glow into textures is the expensive part, so it is done as little as possible.
+///   * A tile change only causes a rebuild if it can change the glow: a cell becoming or ceasing to be lava / water, or a wall (or, with
+///     "Glow Only Over Tiles", a floor tile) changing right next to a pool. Tiles that are repainted, tinted or animated by other scripts
+///     all the time no longer re-read and re-bake everything. Rebuilds are also spaced "Min Rebuild Seconds" apart.
+///   * The glow is baked in blocks of 16 x 16 tiles. A rebuild only QUEUES them; each frame a few milliseconds of the queue are baked
+///     ("Bake Budget Ms"), the blocks nearest the camera first. Behind a black screen (a floor change) the budget is raised.
+///   * A block remembers what it was baked from. A rebuild that finds the same tiles around it leaves the block alone. The old glow of
+///     a block stays on show until its new one is ready.
+///   * Every glow quad is cut down to the part that is actually lit, so a small puddle is not a big see-through rectangle.
 /// </summary>
 [DisallowMultipleComponent]
 public class HazardTileFx : MonoBehaviour
@@ -228,6 +238,11 @@ public class HazardTileFx : MonoBehaviour
     [SerializeField] private string fallbackWaterName = "water";
     [Tooltip("How often the scene's Tilemaps are checked for a change (a new floor, a changed tile), in seconds.")]
     [SerializeField, Min(0.2f)] private float rescanSeconds = 1f;
+    [Tooltip("Re-reading the tiles never happens more often than this, in seconds, however often tiles change.")]
+    [SerializeField, Min(0.1f)] private float minRebuildSeconds = 0.5f;
+    [Tooltip("The glow is baked in small pieces. This is how many milliseconds per frame may go on baking (a piece that was started is always finished). " +
+             "Lower = smoother game, and the glow takes a little longer to appear after a change. It is raised by itself behind a black screen.")]
+    [SerializeField, Range(0.5f, 16f)] private float bakeBudgetMs = 3f;
 
     // ------------------------------------------------------------ public
 
@@ -243,6 +258,7 @@ public class HazardTileFx : MonoBehaviour
     [ContextMenu("Rebuild Now")]
     public void RebuildNow()
     {
+        purgeGlow = true;   // throw the baked glow away too, so everything is made again from scratch
         dirty = true;
     }
 
@@ -326,10 +342,11 @@ public class HazardTileFx : MonoBehaviour
     private const int Lava = 0;
     private const int Water = 1;
     private const int None = -1;
+    private const int Dynamic = -2;                // (tile kinds only) the name says nothing, so the sprite on each cell has to be looked at
     private const int KindCount = 2;
     private const int MaxPlayers = 4;
     private const int GlowLayers = 2;              // the main layer (0) and the highlight layer (1)
-    private const int BlockTiles = 32;             // the glow is baked in blocks of 32 x 32 tiles, so empty space costs nothing
+    private const int BlockTiles = 16;             // the glow is baked in blocks of 16 x 16 tiles, so empty space costs nothing and one block is quick
     private const float Unreached = 1e9f;          // "the light has not got here" in the distance maps
     private const float TeleportDistance = 1.5f;   // moving further than this in one frame is a teleport, not a step
     private const float MinMove = 0.002f;          // smaller moves are physics jitter, not walking
@@ -357,9 +374,46 @@ public class HazardTileFx : MonoBehaviour
         public readonly float[] seedX = new float[GlowLayers];
         public readonly float[] seedY = new float[GlowLayers];
         public readonly List<Vector3Int> cells = new List<Vector3Int>();
-        public readonly HashSet<Vector3Int> set = new HashSet<Vector3Int>();
+        public readonly HashSet<Vector3Int> set = new HashSet<Vector3Int>(CellComparer.Instance);
         public readonly List<Vector3Int> visible = new List<Vector3Int>();
-        public readonly List<GlowLayer> glow = new List<GlowLayer>();
+        public readonly List<GlowLayer> glow = new List<GlowLayer>();                                           // every layer of every block, for the per-frame update
+        public readonly Dictionary<Vector2Int, GlowBlock> blocks = new Dictionary<Vector2Int, GlowBlock>();   // the same layers, by block
+    }
+
+    // One baked block of a pool: its layers, and a fingerprint of what it was baked from (so an unchanged block is not baked again).
+    private class GlowBlock
+    {
+        public ulong hash;
+        public int gen;   // the last rebuild that confirmed this block is still wanted
+        public readonly List<GlowLayer> layers = new List<GlowLayer>();
+    }
+
+    // One block waiting to be baked.
+    private struct BakeJob
+    {
+        public Pool pool;
+        public int bx, by;
+        public float distance;   // squared distance to the camera: the nearest are baked first
+    }
+
+    // Unity's own hash of a Vector3Int is x ^ (y << 4) ^ ..., which makes a great many cells of a grid collide, so a big pool of tiles got
+    // slower to look up the bigger it was. This one spreads them out.
+    private sealed class CellComparer : IEqualityComparer<Vector3Int>
+    {
+        public static readonly CellComparer Instance = new CellComparer();
+
+        public bool Equals(Vector3Int a, Vector3Int b)
+        {
+            return a.x == b.x && a.y == b.y && a.z == b.z;
+        }
+
+        public int GetHashCode(Vector3Int v)
+        {
+            unchecked
+            {
+                return (v.x * 73856093) ^ (v.y * 19349663) ^ (v.z * 83492791);
+            }
+        }
     }
 
     // One piece hopping out of a tile.
@@ -444,6 +498,21 @@ public class HazardTileFx : MonoBehaviour
 
     private int glowLayerId, glowOrder, pieceLayerId, pieceOrder;
 
+    // Glow baking: a queue of blocks, of which a few milliseconds are baked each frame.
+    private readonly List<BakeJob> bakeQueue = new List<BakeJob>();
+    private readonly HashSet<Vector2Int> blockSet = new HashSet<Vector2Int>();
+    private readonly List<Vector2Int> staleKeys = new List<Vector2Int>();
+    private readonly HashSet<Tilemap> hazardMaps = new HashSet<Tilemap>();   // the Tilemaps lava / water is looked for in
+    private int bakeNext;
+    private int generation;
+    private bool bakePending;
+    private bool purgeGlow;
+
+    // The baker's working memory, kept between blocks so that baking makes next to no garbage.
+    private bool[] bufInPool, bufNear, bufFoot, bufOpenCell;
+    private float[] bufAlpha, bufOpenTex, bufDist, bufWeight, bufTemp;
+    private byte[] bufValue;
+
     // ------------------------------------------------------------ lifecycle
 
     private void Awake()
@@ -478,15 +547,68 @@ public class HazardTileFx : MonoBehaviour
 
     private void OnFloorChanged(int floor)
     {
-        // The players are teleported and a different set of tiles may be on show.
+        // The players are teleported and a different set of tiles may be on show. Nothing of the old glow is worth keeping,
+        // and this rebuild must not wait for the spacing between rebuilds.
         dirty = true;
+        purgeGlow = true;
+        lastBuild = -10f;
         ClearHops();
         for (int i = 0; i < walkers.Length; i++) walkers[i].has = false;
     }
 
+    // Only a change that can change which tiles are lava / water, or where the light may go, causes a rebuild. A Tilemap that other
+    // scripts repaint, tint or animate all the time (this event then fires over and over) must not make every tile be re-read and every
+    // glow be baked again each time.
     private void OnTilesChanged(Tilemap map, Tilemap.SyncTile[] tiles)
     {
-        dirty = true;
+        if (dirty) return;   // a rebuild is already waiting
+
+        // Nothing built yet, a whole room at once (a new floor), or a Tilemap this script has not seen: just rebuild.
+        if (!built || tiles == null || tiles.Length > 48 || !IsKnownMap(map))
+        {
+            dirty = true;
+            return;
+        }
+
+        bool hazardMap = hazardMaps.Contains(map);
+        bool wallMap = wallMaps.Contains(map);
+
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            Vector3Int cell = tiles[i].position;
+            if (cell.z != 0) continue;   // only Z 0 counts, like FloorManager
+
+            TileBase tile = tiles[i].tile;
+            int before = hazardMap ? KindAt(map, cell) : None;
+
+            if (hazardMap)
+            {
+                // Did this cell become lava / water, stop being it, or turn from one into the other?
+                int now = tile == null ? None : KindOfTile(tile, map, cell);
+                if (now != before)
+                {
+                    dirty = true;
+                    return;
+                }
+            }
+
+            // Still the same lava / water tile (animated or tinted by a script, say): nothing around it changes.
+            if (before != None) continue;
+
+            // A wall changing next to a pool, or a floor tile being taken away there (when the light only goes over floor), changes
+            // where the light may go. A floor tile that is added, or swapped for another, is not looked at here: the periodic check of
+            // the tile counts finds an added one, and a swapped one changes nothing.
+            if ((wallMap || (glowOnlyOverTiles && tile == null)) && NearAnyPool(map, cell))
+            {
+                dirty = true;
+                return;
+            }
+        }
+    }
+
+    private bool IsKnownMap(Tilemap map)
+    {
+        return map != null && System.Array.IndexOf(allMaps, map) >= 0;
     }
 
     // ------------------------------------------------------------ the frame
@@ -514,13 +636,14 @@ public class HazardTileFx : MonoBehaviour
         float dt = Time.deltaTime;
         clock += dt;
 
-        if (!built || Time.time >= nextRescan || (dirty && Time.time - lastBuild >= 0.25f)) Rescan();
+        if (!built || Time.time >= nextRescan || (dirty && Time.time - lastBuild >= minRebuildSeconds)) Rescan();
         if (Time.time >= nextVisible)
         {
             nextVisible = Time.time + 0.4f;
             RefreshVisible();
         }
 
+        ProcessBake();
         UpdateGlow();
 
         if (!particlesEnabled && activeHops > 0) ClearHops();
@@ -563,6 +686,9 @@ public class HazardTileFx : MonoBehaviour
 
     private void Rescan()
     {
+        // A change is waiting, but the last rebuild was a moment ago: not yet.
+        if (built && dirty && Time.time - lastBuild < minRebuildSeconds) return;
+
         nextRescan = Time.time + rescanSeconds;
 
         Tilemap[] all = FindObjectsByType<Tilemap>(FindObjectsSortMode.None);
@@ -612,10 +738,25 @@ public class HazardTileFx : MonoBehaviour
     private void Rebuild(Tilemap[] all)
     {
         EnsureRoot();
-        DestroyPools();
+
+        // A new floor (or "Rebuild Now"): start from nothing. Otherwise the pools, and the glow baked for them, are kept, so that only
+        // the blocks whose tiles really changed are baked again.
+        if (purgeGlow)
+        {
+            purgeGlow = false;
+            DestroyPools();
+        }
+
         tileKinds.Clear();
         spriteKinds.Clear();
         allMaps = all;
+
+        for (int i = 0; i < pools.Count; i++)
+        {
+            pools[i].cells.Clear();
+            pools[i].set.Clear();
+            pools[i].visible.Clear();
+        }
 
         if (floorManager == null) floorManager = FindAnyObjectByType<FloorManager>();
         lavaName = floorManager != null ? floorManager.LavaName : fallbackLavaName;
@@ -623,34 +764,33 @@ public class HazardTileFx : MonoBehaviour
 
         // The same Tilemaps FloorManager reads its hazards from. Without a FloorManager: every Tilemap.
         Tilemap[] candidates = floorManager != null ? floorManager.HazardTilemapList : all;
+        hazardMaps.Clear();
         if (candidates != null)
         {
             for (int i = 0; i < candidates.Length; i++)
             {
                 Tilemap map = candidates[i];
                 if (map == null || !map.gameObject.activeInHierarchy) continue;
+                hazardMaps.Add(map);
                 ScanMap(map);
             }
+        }
+
+        // A pool with no lava / water left takes its glow with it.
+        for (int i = pools.Count - 1; i >= 0; i--)
+        {
+            if (pools[i].map != null && pools[i].cells.Count > 0) continue;
+            DestroyPoolGlow(pools[i]);
+            pools.RemoveAt(i);
         }
 
         FindWalls(all);
         BuildMaterials();   // looks the shader up now so the setup line can say what it found
 
-        for (int i = 0; i < pools.Count; i++)
-        {
-            BakeGlow(pools[i]);
-            if (pools[i].glow.Count == 0 && pools[i].cells.Count > 0)
-            {
-                Debug.LogWarning("HazardTileFx: no glow could be made for the " + pools[i].cells.Count + " " + (pools[i].kind == Lava ? "lava" : "water") +
-                                 " tile(s) of the Tilemap '" + pools[i].map.name + "'. Almost certainly every one of them lies under a wall Tilemap (walls found: " +
-                                 WallNames() + "). If that is wrong, set 'Wall Tilemaps' by hand.", this);
-            }
-        }
-
         RefreshSorting();
+        QueueBake();        // the glow itself is baked over the next frames, see ProcessBake
         ApplySorting();
         RefreshVisible();
-        LogSetup();
     }
 
     // Finds every lava and water tile of one Tilemap.
@@ -679,15 +819,23 @@ public class HazardTileFx : MonoBehaviour
 
                 if (made[kind] == null)
                 {
+                    // The pool of the last rebuild is reused (with its phase, its noise seeds and its baked glow): the glow keeps its
+                    // look from one rebuild to the next, and an unchanged block does not have to be baked again.
                     Vector2 size = CellWorldSize(map);
-                    Pool pool = new Pool { map = map, kind = kind, phase = Random.value * 6.2832f, cellSize = size, artOffset = ArtOffset(map, cell, size) };
-                    for (int l = 0; l < GlowLayers; l++)
+                    Pool pool = FindPool(map, kind);
+                    if (pool == null)
                     {
-                        pool.seedX[l] = Random.Range(0f, 200f);
-                        pool.seedY[l] = Random.Range(0f, 200f);
+                        pool = new Pool { map = map, kind = kind, phase = Random.value * 6.2832f };
+                        for (int l = 0; l < GlowLayers; l++)
+                        {
+                            pool.seedX[l] = Random.Range(0f, 200f);
+                            pool.seedY[l] = Random.Range(0f, 200f);
+                        }
+                        pools.Add(pool);
                     }
+                    pool.cellSize = size;
+                    pool.artOffset = ArtOffset(map, cell, size);
                     made[kind] = pool;
-                    pools.Add(pool);
                 }
                 made[kind].cells.Add(cell);
                 made[kind].set.Add(cell);
@@ -702,9 +850,24 @@ public class HazardTileFx : MonoBehaviour
         if (!tileKinds.TryGetValue(tile, out kind))
         {
             kind = KindOfName(tile.name);
+            if (kind == None)
+            {
+                // A plain Tile always shows the same sprite, so its sprite is looked at once for the whole asset, not once per cell
+                // (a floor of thousands of ordinary tiles used to cost a native call per tile on every rebuild). Other kinds of tile
+                // (rule tiles, animated tiles) can show different sprites, so those are still looked at cell by cell.
+                if (tile.GetType() == typeof(UnityEngine.Tilemaps.Tile))
+                {
+                    Sprite own = ((UnityEngine.Tilemaps.Tile)tile).sprite;
+                    kind = own != null ? KindOfName(own.name) : None;
+                }
+                else
+                {
+                    kind = Dynamic;
+                }
+            }
             tileKinds[tile] = kind;
         }
-        if (kind != None) return kind;
+        if (kind != Dynamic) return kind;
 
         Sprite sprite = map.GetSprite(cell);
         if (sprite == null) return None;
@@ -759,6 +922,50 @@ public class HazardTileFx : MonoBehaviour
         for (int i = 0; i < pools.Count; i++)
         {
             if (pools[i].map == map) return true;
+        }
+        return false;
+    }
+
+    private Pool FindPool(Tilemap map, int kind)
+    {
+        for (int i = 0; i < pools.Count; i++)
+        {
+            if (pools[i].map == map && pools[i].kind == kind) return pools[i];
+        }
+        return null;
+    }
+
+    // Lava, water or None, as of the last rebuild, for one cell of one Tilemap.
+    private int KindAt(Tilemap map, Vector3Int cell)
+    {
+        for (int i = 0; i < pools.Count; i++)
+        {
+            if (pools[i].map == map && pools[i].set.Contains(cell)) return pools[i].kind;
+        }
+        return None;
+    }
+
+    // Is this cell of this Tilemap close enough to a lava / water tile that changing it can change the glow?
+    private bool NearAnyPool(Tilemap map, Vector3Int cell)
+    {
+        if (pools.Count == 0) return false;
+
+        int range = (glowBleed > 0.05f ? Mathf.CeilToInt(glowBleed) : 0) + Mathf.CeilToInt(glowEdgeSoftness * 2f) + 2;
+        Vector3 world = map.GetCellCenterWorld(cell);
+
+        for (int i = 0; i < pools.Count; i++)
+        {
+            Pool pool = pools[i];
+            if (pool.map == null) continue;
+
+            Vector3Int c = pool.map.WorldToCell(world);
+            for (int dy = -range; dy <= range; dy++)
+            {
+                for (int dx = -range; dx <= range; dx++)
+                {
+                    if (pool.set.Contains(new Vector3Int(c.x + dx, c.y + dy, 0))) return true;
+                }
+            }
         }
         return false;
     }
@@ -1054,30 +1261,107 @@ public class HazardTileFx : MonoBehaviour
 
     // ------------------------------------------------------------ the glow: baking
 
-    // Bakes the glow of one pool, a block of 32 x 32 tiles at a time. Only blocks that have lava / water in them, or that the light can
-    // reach, get a texture, so a map with two lakes far apart doesn't pay for the space between them.
-    private void BakeGlow(Pool pool)
+    // The glow is baked in blocks of 16 x 16 tiles. Only blocks that have lava / water in them, or that the light can reach, get a texture,
+    // so a map with two lakes far apart doesn't pay for the space between them. Baking is the expensive part of this script, so:
+    //   * a rebuild only QUEUES the blocks. Each frame a few milliseconds of the queue are baked (ProcessBake), nearest the camera first;
+    //   * a block remembers a fingerprint of what it was baked from. If a rebuild finds the same fingerprint, the block is left alone;
+    //   * the old glow of a block stays on show until the new one is ready.
+    private void QueueBake()
     {
-        if (pool.map == null || pool.cells.Count == 0) return;
+        generation++;
+        bakeQueue.Clear();
+        bakeNext = 0;
+        bakePending = true;
 
         bool bleeding = glowBleed > 0.05f;
         int reach = bleeding ? Mathf.CeilToInt(glowBleed) : 0;
-        int pad = Mathf.CeilToInt(Mathf.Max(glowBleed, glowEdgeSoftness * 2f)) + 1;   // margin of tiles around a block that the light of its neighbours comes from
-        int k = Mathf.Clamp(glowTexelsPerTile, 2, 16);
 
-        HashSet<Vector2Int> blocks = new HashSet<Vector2Int>();
-        for (int i = 0; i < pool.cells.Count; i++)
+        Camera cam = Camera.main;
+        Vector2 eye = cam != null ? (Vector2)cam.transform.position : Vector2.zero;
+
+        for (int p = 0; p < pools.Count; p++)
         {
-            Vector3Int c = pool.cells[i];
-            int bx0 = FloorDiv(c.x - reach, BlockTiles), bx1 = FloorDiv(c.x + reach, BlockTiles);
-            int by0 = FloorDiv(c.y - reach, BlockTiles), by1 = FloorDiv(c.y + reach, BlockTiles);
-            for (int by = by0; by <= by1; by++)
+            Pool pool = pools[p];
+            if (pool.map == null || pool.cells.Count == 0) continue;
+
+            blockSet.Clear();
+            int lastX0 = int.MinValue, lastX1 = 0, lastY0 = 0, lastY1 = 0;
+            for (int i = 0; i < pool.cells.Count; i++)
             {
-                for (int bx = bx0; bx <= bx1; bx++) blocks.Add(new Vector2Int(bx, by));
+                Vector3Int c = pool.cells[i];
+                int bx0 = FloorDiv(c.x - reach, BlockTiles), bx1 = FloorDiv(c.x + reach, BlockTiles);
+                int by0 = FloorDiv(c.y - reach, BlockTiles), by1 = FloorDiv(c.y + reach, BlockTiles);
+                if (bx0 == lastX0 && bx1 == lastX1 && by0 == lastY0 && by1 == lastY1) continue;   // the same blocks as the cell before
+                lastX0 = bx0;
+                lastX1 = bx1;
+                lastY0 = by0;
+                lastY1 = by1;
+
+                for (int by = by0; by <= by1; by++)
+                {
+                    for (int bx = bx0; bx <= bx1; bx++) blockSet.Add(new Vector2Int(bx, by));
+                }
+            }
+
+            foreach (Vector2Int block in blockSet)
+            {
+                Vector3 middle = pool.map.GetCellCenterWorld(new Vector3Int(block.x * BlockTiles + BlockTiles / 2, block.y * BlockTiles + BlockTiles / 2, 0));
+                float dx = middle.x - eye.x;
+                float dy = middle.y - eye.y;
+                bakeQueue.Add(new BakeJob { pool = pool, bx = block.x, by = block.y, distance = dx * dx + dy * dy });
             }
         }
 
-        foreach (Vector2Int block in blocks) BakeBlock(pool, block.x, block.y, bleeding, pad, k);
+        bakeQueue.Sort((a, b) => a.distance.CompareTo(b.distance));
+        if (bakeQueue.Count == 0) FinishBake();
+    }
+
+    // Bakes queued blocks until this frame's share of time is used up. At least one block is always baked, so the queue always moves on.
+    private void ProcessBake()
+    {
+        if (!bakePending) return;
+
+        // Behind a black screen nobody sees the glow come in, so there is time to spend.
+        float budget = FloorController.BlocksInput ? Mathf.Max(bakeBudgetMs, 16f) : bakeBudgetMs;
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+        while (bakeNext < bakeQueue.Count)
+        {
+            BakeJob job = bakeQueue[bakeNext++];
+            if (job.pool != null && job.pool.map != null) BakeBlock(job.pool, job.bx, job.by);
+            if (watch.Elapsed.TotalMilliseconds >= budget) break;
+        }
+
+        if (bakeNext >= bakeQueue.Count) FinishBake();
+    }
+
+    private void FinishBake()
+    {
+        bakePending = false;
+        bakeQueue.Clear();
+        bakeNext = 0;
+
+        for (int p = 0; p < pools.Count; p++)
+        {
+            Pool pool = pools[p];
+
+            // A block that this rebuild did not confirm has lost its lava / water: take it away.
+            staleKeys.Clear();
+            foreach (KeyValuePair<Vector2Int, GlowBlock> pair in pool.blocks)
+            {
+                if (pair.Value.gen != generation) staleKeys.Add(pair.Key);
+            }
+            for (int i = 0; i < staleKeys.Count; i++) RemoveBlock(pool, staleKeys[i]);
+
+            if (pool.map != null && pool.glow.Count == 0 && pool.cells.Count > 0)
+            {
+                Debug.LogWarning("HazardTileFx: no glow could be made for the " + pool.cells.Count + " " + (pool.kind == Lava ? "lava" : "water") +
+                                 " tile(s) of the Tilemap '" + pool.map.name + "'. Almost certainly every one of them lies under a wall Tilemap (walls found: " +
+                                 WallNames() + "). If that is wrong, set 'Wall Tilemaps' by hand.", this);
+            }
+        }
+
+        LogSetup();
     }
 
     private static int FloorDiv(int a, int b)
@@ -1085,42 +1369,172 @@ public class HazardTileFx : MonoBehaviour
         return Mathf.FloorToInt((float)a / b);
     }
 
-    private void BakeBlock(Pool pool, int blockX, int blockY, bool bleeding, int pad, int k)
+    // A buffer that is reused as long as it is big enough.
+    private static T[] Fit<T>(T[] array, int size)
+    {
+        return (array != null && array.Length >= size) ? array : new T[size];
+    }
+
+    private static ulong Mix(ulong hash, int value)
+    {
+        unchecked
+        {
+            return (hash ^ (uint)value) * 1099511628211UL;
+        }
+    }
+
+    private static int Milli(float value)
+    {
+        return Mathf.RoundToInt(value * 1000f);
+    }
+
+    private void BakeBlock(Pool pool, int blockX, int blockY)
     {
         Tilemap map = pool.map;
+        Vector2Int key = new Vector2Int(blockX, blockY);
+
+        bool bleeding = glowBleed > 0.05f;
+        int reach = bleeding ? Mathf.CeilToInt(glowBleed) : 0;
+        int pad = Mathf.CeilToInt(Mathf.Max(glowBleed, glowEdgeSoftness * 2f)) + 1;   // margin of tiles around a block that the light of its neighbours comes from
+        int k = Mathf.Clamp(glowTexelsPerTile, 2, 16);
         int cw = BlockTiles + 2 * pad;     // the working grid, in tiles: the block plus a margin all round
+        int cellCount = cw * cw;
         int gx0 = blockX * BlockTiles - pad;
         int gy0 = blockY * BlockTiles - pad;
 
-        // Tile by tile: is it lava / water (and not under a wall), and can light get onto it (not a wall, and floor when that is asked for)?
-        bool[] cellFoot = new bool[cw * cw];
-        bool[] cellOpen = new bool[cw * cw];
+        bufInPool = Fit(bufInPool, cellCount);
+        bufNear = Fit(bufNear, cellCount);
+        bufFoot = Fit(bufFoot, cellCount);
+        bufOpenCell = Fit(bufOpenCell, cellCount);
+
+        // 1. Which tiles of the working grid are lava / water of this pool?
+        bool anyPool = false;
+        for (int cy = 0; cy < cw; cy++)
+        {
+            for (int cx = 0; cx < cw; cx++)
+            {
+                bool inPool = pool.set.Contains(new Vector3Int(gx0 + cx, gy0 + cy, 0));
+                bufInPool[cy * cw + cx] = inPool;
+                if (inPool) anyPool = true;
+            }
+        }
+        if (!anyPool)
+        {
+            RemoveBlock(pool, key);
+            return;
+        }
+
+        // 2. Which tiles are near enough to a pool to matter? Light only reaches "reach" tiles and is smoothed over about twice the edge
+        //    softness, so everything further away stays dark whatever is there. Walls and floor are only looked up for the tiles that matter,
+        //    not for the whole grid. (bufFoot is borrowed for the first pass.)
+        int margin = reach + Mathf.CeilToInt(glowEdgeSoftness * 2f) + 1;
+        for (int cy = 0; cy < cw; cy++)
+        {
+            int row = cy * cw;
+            int last = -1000000;
+            for (int cx = 0; cx < cw; cx++)
+            {
+                if (bufInPool[row + cx]) last = cx;
+                bufFoot[row + cx] = cx - last <= margin;
+            }
+            last = 1000000;
+            for (int cx = cw - 1; cx >= 0; cx--)
+            {
+                if (bufInPool[row + cx]) last = cx;
+                if (last - cx <= margin) bufFoot[row + cx] = true;
+            }
+        }
+        for (int cx = 0; cx < cw; cx++)
+        {
+            int last = -1000000;
+            for (int cy = 0; cy < cw; cy++)
+            {
+                if (bufFoot[cy * cw + cx]) last = cy;
+                bufNear[cy * cw + cx] = cy - last <= margin;
+            }
+            last = 1000000;
+            for (int cy = cw - 1; cy >= 0; cy--)
+            {
+                if (bufFoot[cy * cw + cx]) last = cy;
+                if (last - cy <= margin) bufNear[cy * cw + cx] = true;
+            }
+        }
+
+        // 3. Tile by tile: is it lava / water (and not under a wall), and can light get onto it (not a wall, and floor when that is asked for)?
         bool anyFoot = false;
         for (int cy = 0; cy < cw; cy++)
         {
             for (int cx = 0; cx < cw; cx++)
             {
-                Vector3Int cell = new Vector3Int(gx0 + cx, gy0 + cy, 0);
-                Vector3 centre3 = map.GetCellCenterWorld(cell);
+                int index = cy * cw + cx;
+                if (!bufNear[index])
+                {
+                    bufOpenCell[index] = false;
+                    bufFoot[index] = false;
+                    continue;
+                }
+
+                Vector3 centre3 = map.GetCellCenterWorld(new Vector3Int(gx0 + cx, gy0 + cy, 0));
                 Vector2 centre = new Vector2(centre3.x, centre3.y);
 
-                bool inPool = pool.set.Contains(cell);
+                bool inPool = bufInPool[index];
                 bool lightCanReach = !IsWallAt(centre) && (inPool || !glowOnlyOverTiles || HasAnyTile(centre));
 
-                int index = cy * cw + cx;
-                cellOpen[index] = lightCanReach;
-                cellFoot[index] = inPool && lightCanReach;
-                if (cellFoot[index]) anyFoot = true;
+                bufOpenCell[index] = lightCanReach;
+                bufFoot[index] = inPool && lightCanReach;
+                if (bufFoot[index]) anyFoot = true;
             }
         }
-        if (!anyFoot) return;   // no lava or water anywhere near this block
+        if (!anyFoot)   // no lava or water anywhere near this block
+        {
+            RemoveBlock(pool, key);
+            return;
+        }
 
-        // The same, in texels (k per tile).
+        // 4. A fingerprint of everything this block's glow is made from. The same fingerprint as the block already has: nothing to do.
+        ulong hash = 14695981039346656037UL;
+        unchecked
+        {
+            for (int i = 0; i < cellCount; i++) hash = (hash ^ (ulong)((bufOpenCell[i] ? 1 : 0) | (bufFoot[i] ? 2 : 0))) * 1099511628211UL;
+        }
+        hash = Mix(hash, k);
+        hash = Mix(hash, pad);
+        hash = Mix(hash, glowBands);
+        hash = Mix(hash, Milli(glowBleed));
+        hash = Mix(hash, Milli(glowEdgeSoftness));
+        hash = Mix(hash, Milli(pool.cellSize.x));
+        hash = Mix(hash, Milli(pool.cellSize.y));
+        hash = Mix(hash, Milli(pool.artOffset.x));
+        hash = Mix(hash, Milli(pool.artOffset.y));
+        hash = Mix(hash, Milli(glowOffset.x));
+        hash = Mix(hash, Milli(glowOffset.y));
+        for (int l = 0; l < GlowLayers; l++)
+        {
+            hash = Mix(hash, Milli(pool.seedX[l]));
+            hash = Mix(hash, Milli(pool.seedY[l]));
+        }
+
+        GlowBlock existing;
+        pool.blocks.TryGetValue(key, out existing);
+        if (existing != null && existing.hash == hash)
+        {
+            existing.gen = generation;
+            return;
+        }
+
+        // 5. The same, in texels (k per tile).
         int tw = cw * k;
         int n = tw * tw;
-        float[] alpha = new float[n];
-        float[] open = new float[n];
-        float[] dist = bleeding ? new float[n] : null;
+        bufAlpha = Fit(bufAlpha, n);
+        bufOpenTex = Fit(bufOpenTex, n);
+        float[] alpha = bufAlpha;
+        float[] open = bufOpenTex;
+        float[] dist = null;
+        if (bleeding)
+        {
+            bufDist = Fit(bufDist, n);
+            dist = bufDist;
+        }
 
         for (int ty = 0; ty < tw; ty++)
         {
@@ -1129,9 +1543,13 @@ public class HazardTileFx : MonoBehaviour
             {
                 int ci = rowCell + tx / k;
                 int i = ty * tw + tx;
-                open[i] = (bleeding ? cellOpen[ci] : cellFoot[ci]) ? 1f : 0f;
-                if (bleeding) dist[i] = cellFoot[ci] ? 0f : Unreached;
-                else alpha[i] = cellFoot[ci] ? 1f : 0f;
+                open[i] = (bleeding ? bufOpenCell[ci] : bufFoot[ci]) ? 1f : 0f;
+                if (bleeding)
+                {
+                    dist[i] = bufFoot[ci] ? 0f : Unreached;
+                    alpha[i] = 0f;
+                }
+                else alpha[i] = bufFoot[ci] ? 1f : 0f;
             }
         }
 
@@ -1152,8 +1570,10 @@ public class HazardTileFx : MonoBehaviour
             int radius = Mathf.RoundToInt(glowEdgeSoftness * k);
             if (radius >= 1)
             {
-                float[] weight = new float[n];
-                float[] temp = new float[n];
+                bufWeight = Fit(bufWeight, n);
+                bufTemp = Fit(bufTemp, n);
+                float[] weight = bufWeight;
+                float[] temp = bufTemp;
                 System.Array.Copy(open, weight, n);
                 BoxBlur(alpha, temp, tw, tw, radius);
                 BoxBlur(alpha, temp, tw, tw, radius);
@@ -1163,55 +1583,83 @@ public class HazardTileFx : MonoBehaviour
             }
         }
 
-        // Cut the middle of the working grid (the block itself) out as a texture, once for each layer.
+        // 6. Cut the middle of the working grid (the block itself) out as a texture, once for each layer.
         bool banded = glowBands >= 2;
         int start = pad * k;
         int rw = BlockTiles * k;
+        bufValue = Fit(bufValue, rw * rw);
         Vector3 first = map.GetCellCenterWorld(new Vector3Int(blockX * BlockTiles, blockY * BlockTiles, 0));
+
+        GlowBlock block = new GlowBlock { hash = hash, gen = generation };
 
         for (int layer = 0; layer < GlowLayers; layer++)
         {
-            Color32[] pixels = new Color32[rw * rw];
-            bool anyLight = false;
+            int minX = rw, minY = rw, maxX = -1, maxY = -1;
 
             for (int ry = 0; ry < rw; ry++)
             {
                 int ty = start + ry;
                 float worldY = gy0 + (ty + 0.5f) / k;
+                int alphaRow = ty * tw;
+                int valueRow = ry * rw;
                 for (int rx = 0; rx < rw; rx++)
                 {
                     int tx = start + rx;
                     byte value = 0;
 
-                    float a = alpha[ty * tw + tx];
+                    float a = alpha[alphaRow + tx];
                     if (a > 0.004f)
                     {
                         float worldX = gx0 + (tx + 0.5f) / k;
                         a = Mathf.Clamp01(a * (0.3f + 0.7f * Patches(worldX, worldY, pool.seedX[layer], pool.seedY[layer])));
                         if (banded) a = Mathf.Round(a * glowBands) / glowBands;
                         value = (byte)Mathf.RoundToInt(a * 255f);
-                        if (value > 0) anyLight = true;
                     }
-                    pixels[ry * rw + rx] = new Color32(255, 255, 255, value);
+
+                    bufValue[valueRow + rx] = value;
+                    if (value > 0)
+                    {
+                        if (rx < minX) minX = rx;
+                        if (rx > maxX) maxX = rx;
+                        if (ry < minY) minY = ry;
+                        if (ry > maxY) maxY = ry;
+                    }
                 }
             }
-            if (!anyLight) continue;
+            if (maxX < 0) continue;   // this layer has no light in this block
+
+            // Only the lit part becomes a texture (with a clear texel around it), so a small puddle is a small quad and not a big
+            // see-through rectangle that costs fill rate and memory for nothing.
+            int x0 = Mathf.Max(0, minX - 1);
+            int y0 = Mathf.Max(0, minY - 1);
+            int x1 = Mathf.Min(rw - 1, maxX + 1);
+            int y1 = Mathf.Min(rw - 1, maxY + 1);
+            int w = x1 - x0 + 1;
+            int h = y1 - y0 + 1;
+
+            Color32[] pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                int src = (y0 + y) * rw + x0;
+                int dst = y * w;
+                for (int x = 0; x < w; x++) pixels[dst + x] = new Color32(255, 255, 255, bufValue[src + x]);
+            }
 
             // With mip maps: when the camera is zoomed far out several texels land on one screen pixel, and without them the glow
             // shimmers and sparkles as the camera moves.
-            Texture2D tex = new Texture2D(rw, rw, TextureFormat.RGBA32, true);
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true);
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = (bleeding && !banded) ? FilterMode.Trilinear : FilterMode.Point;
             tex.SetPixels32(pixels);
             tex.Apply(true, true);
 
-            // The sprite is BlockTiles units wide (k texels per unit); scaling by the tile size lays it over the tiles.
-            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, rw, rw), Vector2.zero, k, 0, SpriteMeshType.FullRect);
+            // The sprite is w / k units wide (k texels per unit); scaling by the tile size lays it over the tiles.
+            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), Vector2.zero, k, 0, SpriteMeshType.FullRect);
 
             GameObject go = new GameObject("Glow " + (layer == 0 ? "A" : "B") + (pool.kind == Lava ? " (lava) " : " (water) ") + blockX + "," + blockY);
             go.transform.SetParent(root.transform, false);
-            go.transform.position = new Vector3(first.x - pool.cellSize.x * 0.5f + pool.artOffset.x + glowOffset.x,
-                                                first.y - pool.cellSize.y * 0.5f + pool.artOffset.y + glowOffset.y,
+            go.transform.position = new Vector3(first.x - pool.cellSize.x * 0.5f + pool.artOffset.x + glowOffset.x + (x0 / (float)k) * pool.cellSize.x,
+                                                first.y - pool.cellSize.y * 0.5f + pool.artOffset.y + glowOffset.y + (y0 / (float)k) * pool.cellSize.y,
                                                 first.z);
             go.transform.localScale = new Vector3(pool.cellSize.x, pool.cellSize.y, 1f);
 
@@ -1219,11 +1667,41 @@ public class HazardTileFx : MonoBehaviour
             SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
             sr.color = new Color(1f, 1f, 1f, 0f);
+            sr.sortingLayerID = glowLayerId;
+            sr.sortingOrder = glowOrder;
             Material material = MaterialFor(soft);
             if (material != null) sr.sharedMaterial = material;
 
-            pool.glow.Add(new GlowLayer { layer = layer, soft = soft, go = go, sr = sr, tex = tex, sprite = sprite });
+            GlowLayer glowLayer = new GlowLayer { layer = layer, soft = soft, go = go, sr = sr, tex = tex, sprite = sprite };
+            block.layers.Add(glowLayer);
+            pool.glow.Add(glowLayer);
         }
+
+        // The new block replaces the old one only now that it is ready.
+        if (existing != null) DestroyBlock(pool, existing);
+        pool.blocks[key] = block;
+    }
+
+    private void RemoveBlock(Pool pool, Vector2Int key)
+    {
+        GlowBlock block;
+        if (!pool.blocks.TryGetValue(key, out block)) return;
+
+        DestroyBlock(pool, block);
+        pool.blocks.Remove(key);
+    }
+
+    private void DestroyBlock(Pool pool, GlowBlock block)
+    {
+        for (int i = 0; i < block.layers.Count; i++)
+        {
+            GlowLayer layer = block.layers[i];
+            if (layer.go != null) Destroy(layer.go);
+            if (layer.sprite != null) Destroy(layer.sprite);
+            if (layer.tex != null) Destroy(layer.tex);
+            pool.glow.Remove(layer);
+        }
+        block.layers.Clear();
     }
 
     // Soft bright and dark patches, about three tiles across with a little finer detail on top. 0..1. Made from world position, so
@@ -1391,17 +1869,24 @@ public class HazardTileFx : MonoBehaviour
 
     private void DestroyPools()
     {
-        for (int i = 0; i < pools.Count; i++)
-        {
-            List<GlowLayer> glow = pools[i].glow;
-            for (int g = 0; g < glow.Count; g++)
-            {
-                if (glow[g].go != null) Destroy(glow[g].go);
-                if (glow[g].sprite != null) Destroy(glow[g].sprite);
-                if (glow[g].tex != null) Destroy(glow[g].tex);
-            }
-        }
+        for (int i = 0; i < pools.Count; i++) DestroyPoolGlow(pools[i]);
         pools.Clear();
+        bakeQueue.Clear();
+        bakeNext = 0;
+        bakePending = false;
+    }
+
+    private void DestroyPoolGlow(Pool pool)
+    {
+        List<GlowLayer> glow = pool.glow;
+        for (int g = 0; g < glow.Count; g++)
+        {
+            if (glow[g].go != null) Destroy(glow[g].go);
+            if (glow[g].sprite != null) Destroy(glow[g].sprite);
+            if (glow[g].tex != null) Destroy(glow[g].tex);
+        }
+        glow.Clear();
+        pool.blocks.Clear();
     }
 
     // One line in the Console saying what was found, but only when it differs from the last one.
