@@ -10,7 +10,7 @@ using UnityEngine.UI;
 ///     bottom left   cores collected / needed, difficulty, run score, and on Hard the danger-mode countdown
 ///     centre top    short messages (core collected, hatch locked...)
 ///     bottom        the three keys
-/// Health stays on the existing health bar.
+/// Health stays on the existing health bar. Each block of text sits on its own soft plate, so it reads over walls and floor.
 ///
 /// NO OVERLAPS: the health bar and the tool bar are placed by the Coop HUD layouts (CoopHealthbarLayout / CoopInventoryLayout, Auto Snap puts them in
 /// a corner at "Margin" pixels). This HUD owns the text blocks in those same corners, so it moves their margins to clear its own text:
@@ -23,15 +23,24 @@ public class PolarityHud : MonoBehaviour
 {
     public static PolarityHud Instance { get; private set; }
 
-    // Canvas units (1920 x 1080 reference) taken up by the code-built text blocks in Build(): the top-left block ends here, the bottom-left block starts here.
-    private const float TopBlockBottom = 160f;
-    private const float BottomBlockTop = 126f;
+    // ---- layout, in canvas units (1920 x 1080 reference). Change these to move things.
+    private const float Edge = 24f;               // gap from the screen edge; matches the tool bar
+    private const float Pad = 16f;                // space inside a plate
+    private const float TopWidth = 680f;          // room name + objective; the objective wraps inside this
+    private const float HintY = 8f;               // the key hints are the lowest row...
+    private const float CoresY = 50f;             // ...and the cores / score plate sits above them, so they can never cross
+    private const float CoresHeight = 96f;
+    private const float ToastY = 196f;            // below the top-left plate
+
+    private const float BottomBlockTop = CoresY + CoresHeight + 10f;   // the tool bar starts here
+    private float topBlockBottom = 160f;                               // the health bar starts here (grows with a long objective)
 
     private const string PlaceholderLabel = "New Text";
 
     private Canvas canvas;
     private TextMeshProUGUI roomText, objectiveText, polarityText, coresText, statusText, toastText, hintText;
     private Image polarityChip, cooldownFill;
+    private Image roomPlate, coresPlate, toastPlate, hintPlate;
     private float toastUntil;
 
     private CoopHealthbarLayout[] healthLayouts;
@@ -56,7 +65,11 @@ public class PolarityHud : MonoBehaviour
     public static void Toast(string message)
     {
         if (Instance == null) return;
+        Instance.toastPlate.gameObject.SetActive(true);
         Instance.toastText.text = message;
+        float width = Mathf.Min(Instance.toastText.preferredWidth + 2f, 1400f);
+        Instance.toastText.rectTransform.sizeDelta = new Vector2(width, 60f);
+        Instance.toastPlate.rectTransform.sizeDelta = new Vector2(width + Pad * 2f, 64f);
         Instance.toastUntil = Time.unscaledTime + 2.2f;
     }
 
@@ -85,40 +98,84 @@ public class PolarityHud : MonoBehaviour
         canvas.transform.SetParent(transform, false);
         Transform root = canvas.transform;
 
+        Vector2 topLeft = new Vector2(0f, 1f), topRight = new Vector2(1f, 1f), bottomLeft = new Vector2(0f, 0f);
+
         // top left
-        roomText = StageUi.Label("Room", root, "", 34f, StageUi.Text, TextAlignmentOptions.TopLeft, FontStyles.Bold);
-        Place(roomText.rectTransform, new Vector2(0f, 1f), new Vector2(900f, 44f), new Vector2(36f, -28f));
-        objectiveText = StageUi.Label("Objective", root, "", 22f, StageUi.TextDim, TextAlignmentOptions.TopLeft);
+        roomPlate = Plate("Top Left", root, topLeft, new Vector2(TopWidth, 130f), new Vector2(Edge, -Edge));
+        roomText = StageUi.Label("Room", roomPlate.transform, "", 34f, StageUi.Text, TextAlignmentOptions.TopLeft, FontStyles.Bold);
+        roomText.enableAutoSizing = true;   // a long room name shrinks instead of being cut off
+        roomText.fontSizeMin = 22f;
+        roomText.fontSizeMax = 34f;
+        Place(roomText.rectTransform, topLeft, new Vector2(TopWidth - Pad * 2f, 44f), new Vector2(Pad, -12f));
+        objectiveText = StageUi.Label("Objective", roomPlate.transform, "", 22f, StageUi.TextDim, TextAlignmentOptions.TopLeft);
         objectiveText.overflowMode = TextOverflowModes.Overflow;
-        Place(objectiveText.rectTransform, new Vector2(0f, 1f), new Vector2(760f, 70f), new Vector2(36f, -74f));
+        Place(objectiveText.rectTransform, topLeft, new Vector2(TopWidth - Pad * 2f, 60f), new Vector2(Pad, -58f));
 
         // top right: polarity chip + cooldown bar
         polarityChip = StageUi.Img("Polarity Chip", root, PolarityColors.Attract, StageUi.Rounded, true);
-        Place(polarityChip.rectTransform, new Vector2(1f, 1f), new Vector2(250f, 56f), new Vector2(-36f, -28f));
+        Place(polarityChip.rectTransform, topRight, new Vector2(250f, 56f), new Vector2(-Edge, -Edge));
         polarityText = StageUi.Label("Polarity", polarityChip.transform, "ATTRACT", 32f, new Color(0.03f, 0.05f, 0.08f, 1f), TextAlignmentOptions.Center, FontStyles.Bold);
         StageUi.Stretch(polarityText.rectTransform);
 
         Image barBack = StageUi.Img("Pulse Bar", root, new Color(0f, 0f, 0f, 0.55f), StageUi.Rounded, true);
-        Place(barBack.rectTransform, new Vector2(1f, 1f), new Vector2(250f, 14f), new Vector2(-36f, -92f));
+        barBack.pixelsPerUnitMultiplier = 3f;   // smaller corners: the full 20 px radius squashes a 14 px bar into an oval
+        Place(barBack.rectTransform, topRight, new Vector2(250f, 14f), new Vector2(-Edge, -Edge - 64f));
         cooldownFill = StageUi.Img("Pulse Fill", barBack.transform, PolarityColors.Attract, StageUi.Rounded, true);
-        cooldownFill.rectTransform.anchorMin = Vector2.zero;
-        cooldownFill.rectTransform.anchorMax = Vector2.one;
-        cooldownFill.rectTransform.offsetMin = Vector2.zero;
-        cooldownFill.rectTransform.offsetMax = Vector2.zero;
+        cooldownFill.pixelsPerUnitMultiplier = 3f;
+        StageUi.Stretch(cooldownFill.rectTransform);
 
         // bottom left
-        coresText = StageUi.Label("Cores", root, "", 30f, StageUi.Text, TextAlignmentOptions.BottomLeft, FontStyles.Bold);
-        Place(coresText.rectTransform, new Vector2(0f, 0f), new Vector2(700f, 40f), new Vector2(36f, 74f));
-        statusText = StageUi.Label("Status", root, "", 22f, StageUi.TextDim, TextAlignmentOptions.BottomLeft);
-        Place(statusText.rectTransform, new Vector2(0f, 0f), new Vector2(900f, 34f), new Vector2(36f, 36f));
+        coresPlate = Plate("Bottom Left", root, bottomLeft, new Vector2(600f, CoresHeight), new Vector2(Edge, CoresY));
+        coresText = StageUi.Label("Cores", coresPlate.transform, "", 30f, StageUi.Text, TextAlignmentOptions.BottomLeft, FontStyles.Bold);
+        Place(coresText.rectTransform, bottomLeft, new Vector2(568f, 40f), new Vector2(Pad, 46f));
+        statusText = StageUi.Label("Status", coresPlate.transform, "", 22f, StageUi.TextDim, TextAlignmentOptions.BottomLeft);
+        Place(statusText.rectTransform, bottomLeft, new Vector2(568f, 34f), new Vector2(Pad, 10f));
 
-        // centre top toast
-        toastText = StageUi.Label("Toast", root, "", 40f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
-        StageUi.Top(toastText.rectTransform, new Vector2(1400f, 60f), 140f);
+        // centre top toast (hidden until there is a message)
+        toastPlate = StageUi.Img("Toast Plate", root, StageUi.SoftBlack, StageUi.Rounded, true);
+        StageUi.Top(toastPlate.rectTransform, new Vector2(700f, 64f), ToastY);
+        toastText = StageUi.Label("Toast", toastPlate.transform, "", 40f, StageUi.Text, TextAlignmentOptions.Center, FontStyles.Bold);
+        StageUi.Center(toastText.rectTransform, new Vector2(668f, 60f), Vector2.zero);
+        toastPlate.gameObject.SetActive(false);
 
         // keys hint
-        hintText = StageUi.Label("Keys", root, "Z / LEFT CLICK  pulse      X / RIGHT CLICK  switch polarity      BACKSPACE  restart room", 20f, StageUi.TextDim, TextAlignmentOptions.Center);
-        StageUi.Bottom(hintText.rectTransform, new Vector2(1500f, 30f), 10f);
+        hintPlate = StageUi.Img("Key Hints", root, StageUi.SoftBlack, StageUi.Rounded, true);
+        hintPlate.pixelsPerUnitMultiplier = 1.5f;
+        hintText = StageUi.Label("Keys", hintPlate.transform, "Z / LEFT CLICK  pulse      X / RIGHT CLICK  switch polarity      BACKSPACE  restart room", 20f, StageUi.TextDim, TextAlignmentOptions.Center);
+        float hintWidth = hintText.preferredWidth + 2f;
+        StageUi.Bottom(hintPlate.rectTransform, new Vector2(hintWidth + Pad * 2f, 34f), HintY);
+        StageUi.Center(hintText.rectTransform, new Vector2(hintWidth, 30f), Vector2.zero);
+    }
+
+    private static Image Plate(string name, Transform parent, Vector2 corner, Vector2 size, Vector2 offset)
+    {
+        Image plate = StageUi.Img(name, parent, StageUi.SoftBlack, StageUi.Rounded, true);
+        Place(plate.rectTransform, corner, size, offset);
+        return plate;
+    }
+
+    // The top plate is as tall as the objective needs.
+    private void FitTopPlate()
+    {
+        float width = TopWidth - Pad * 2f;
+        float height = string.IsNullOrEmpty(objectiveText.text) ? 0f : objectiveText.GetPreferredValues(objectiveText.text, width, 0f).y;
+        objectiveText.rectTransform.sizeDelta = new Vector2(width, height);
+        float plate = 58f + height + 12f;
+        roomPlate.rectTransform.sizeDelta = new Vector2(TopWidth, plate);
+
+        float bottom = Mathf.Max(160f, Edge + plate + 10f);
+        if (Mathf.Approximately(bottom, topBlockBottom)) return;
+        topBlockBottom = bottom;
+        appliedScale = -1f;   // move the health bar
+    }
+
+    // The bottom plate is as wide as its longer line.
+    private void FitCoresPlate()
+    {
+        float width = Mathf.Max(coresText.preferredWidth, statusText.preferredWidth) + 2f;
+        coresText.rectTransform.sizeDelta = new Vector2(width, 40f);
+        statusText.rectTransform.sizeDelta = new Vector2(width, 34f);
+        coresPlate.rectTransform.sizeDelta = new Vector2(width + Pad * 2f, CoresHeight);
     }
 
     // ------------------------------------------------------------ keeping clear of the health bar and the tool bar
@@ -142,7 +199,7 @@ public class PolarityHud : MonoBehaviour
         {
             CoopHealthbarLayout layout = healthLayouts[i];
             if (layout == null || layout.mode == CoopHudLayout.LayoutMode.Free) continue;
-            layout.margin = new Vector2(layout.margin.x, TopBlockBottom * scale);
+            layout.margin = new Vector2(layout.margin.x, topBlockBottom * scale);
         }
 
         for (int i = 0; toolbarLayouts != null && i < toolbarLayouts.Length; i++)
@@ -172,8 +229,6 @@ public class PolarityHud : MonoBehaviour
         PolarityRoom room = PolarityRoom.Current;
         if (room == null) return;
 
-        KeepBarsClear();
-
         if (room != shownRoom)
         {
             shownRoom = room;
@@ -185,7 +240,10 @@ public class PolarityHud : MonoBehaviour
         {
             shownObjective = objective;
             objectiveText.text = objective;
+            FitTopPlate();
         }
+
+        KeepBarsClear();
 
         MagneticPulse pulse = MagneticPulse.Instance;
         if (pulse != null)
@@ -200,17 +258,17 @@ public class PolarityHud : MonoBehaviour
         UpdateCoresLine(room);
         UpdateStatusLine();
 
-        hintText.gameObject.SetActive(PolarityOptions.ShowHints);
+        hintPlate.gameObject.SetActive(PolarityOptions.ShowHints);
 
         bool showToast = Time.unscaledTime < toastUntil;
-        toastText.gameObject.SetActive(showToast);
+        toastPlate.gameObject.SetActive(showToast);
     }
 
     private void UpdateCoresLine(PolarityRoom room)
     {
-        int need = room.RequiredCores;
         int taken = PolarityRun.RoomCores;
         int total = room.CoreCount;
+        int need = DifficultyRules.CoresNeeded(total);   // the same number that opens the hatch
         bool required = DifficultyRules.CoresRequired;
 
         if (taken != shownCores || total != shownCoreTotal || need != shownNeed || required != shownRequired)
@@ -220,9 +278,15 @@ public class PolarityHud : MonoBehaviour
             shownNeed = need;
             shownRequired = required;
 
-            string coreLine = "CORES  " + taken + " / " + total;
-            if (total > 0) coreLine += required ? "   (needed to unlock the hatch)" : "   (optional)";
+            string coreLine = "CORES  " + taken + " / " + (required ? need : total);
+            if (total > 0 && !required) coreLine += "   (optional)";
+            else if (total > 0)
+            {
+                coreLine += taken >= need ? "   HATCH OPEN" : "   HATCH LOCKED";
+                if (total > need) coreLine += "   <size=70%>(" + total + " in room)</size>";
+            }
             coresText.text = coreLine;
+            FitCoresPlate();
             coresText.color = (need > 0 && taken < need) ? StageUi.Text : StageUi.Green;
         }
     }
@@ -252,6 +316,7 @@ public class PolarityHud : MonoBehaviour
             else status += "   -   DANGER MODE IN " + Format(dangerLeft);
         }
         statusText.text = status;
+        FitCoresPlate();
         statusText.color = dangerMode ? StageUi.Red : StageUi.TextDim;
     }
 

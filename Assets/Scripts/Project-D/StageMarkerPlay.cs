@@ -24,7 +24,7 @@ public class StageMarkerPlay : MonoBehaviour
 {
     [Tooltip("How close (in tiles) the robot's centre must be to take a core.")]
     [Range(0.2f, 1f)] public float pickupRadius = 0.55f;
-    [Tooltip("Show CORES x / y and the hatch state at the bottom of the screen.")]
+    [Tooltip("Show CORES x / y and the hatch state at the bottom of the screen. Only on stages with no Polarity Room (those already have a HUD).")]
     public bool showReadout = true;
     [Tooltip("Only used when the results screen is switched off (Rank Settings > Enabled) and the stage has no Polarity Room: where the clear banner sends you. The results screen's Main Menu button uses Rank Settings > Main Menu Scene.")]
     public string menuScene = "Mainmenu";
@@ -80,7 +80,7 @@ public class StageMarkerPlay : MonoBehaviour
             BuildEnergyCores();
         }
         DifficultyRules.StartDangerTimer();   // only counts on Hard
-        if (showReadout && total > 0) BuildReadout();
+        if (showReadout && total > 0 && room == null) BuildReadout();
         ready = true;
     }
 
@@ -241,7 +241,9 @@ public class StageMarkerPlay : MonoBehaviour
         if (!open)
         {
             int missing = Needed - taken.Count;
-            Say("HATCH LOCKED - " + missing + (missing == 1 ? " MORE CORE" : " MORE CORES"));
+            string locked = "HATCH LOCKED - " + missing + (missing == 1 ? " MORE CORE" : " MORE CORES");
+            if (room != null && Time.unscaledTime >= noteUntil) PolarityHud.Toast(locked);   // once every 2 seconds
+            if (room == null || Time.unscaledTime >= noteUntil) Say(locked);
             return;
         }
 

@@ -14,11 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageCatalog
   stageScene: Puzzle
   stages:
-  - id: Intake-Bay
+  - id: intake-bay
     displayName: Intake Bay
     mode: 0
-    order: 0
-    thumbnail: {fileID: 0}
+    order: 1
+    thumbnail: {fileID: 21300000, guid: 5d89780bc95f754e4fedc1a458894ff6, type: 3}
     description: 
   - id: cable-run
     displayName: Cable Run
