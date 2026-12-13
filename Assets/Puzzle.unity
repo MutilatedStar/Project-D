@@ -862,10 +862,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoopHealthbarBinder
   playerNumber: 1
-  footprint: {fileID: 1016685089}
+  footprint: {fileID: 0}
   fixCanvasAutomatically: 1
-  healthbar: {fileID: 1016685090}
-  printReport: 0
+  healthbar: {fileID: 0}
+  printReport: 1
 --- !u!1 &490843303
 GameObject:
   m_ObjectHideFlags: 0
@@ -1914,22 +1914,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5316046413323435984, guid: 351baf954590df348a71254a311227b1, type: 3}
   m_PrefabInstance: {fileID: 1016685087}
   m_PrefabAsset: {fileID: 0}
---- !u!224 &1016685089 stripped
-RectTransform:
-  m_CorrespondingSourceObject: {fileID: 5316046413514025810, guid: 351baf954590df348a71254a311227b1, type: 3}
-  m_PrefabInstance: {fileID: 1016685087}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &1016685090 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 5316046413323435985, guid: 351baf954590df348a71254a311227b1, type: 3}
-  m_PrefabInstance: {fileID: 1016685087}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 45500958}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1d22e735f8797cc42a86a2f41525fc4f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!114 &1016685092
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2340,7 +2324,6 @@ MonoBehaviour:
   player1Color: {r: 0.25, g: 0.55, b: 1, a: 1}
   player2Color: {r: 1, g: 0.6, b: 0.15, a: 1}
   sprite: {fileID: 0}
-  tintStrength: 0.35
   colourSpeed: 10
   halo: 1
   haloStrength: 0.6
@@ -2980,6 +2963,20 @@ MonoBehaviour:
   status: 
   margin: {x: 24, y: 24}
   moveSpeed: 12
+  showHealthPercent: 1
+  showCurrentAndMax: 0
+  healthTextSize: 0.8
+  healthTextFont: {fileID: 0}
+  smoothColorTransition: 0
+  colorFadeSeconds: 0.3
+  healthyColor: {r: 0.2, g: 0.85, b: 0.25, a: 1}
+  warningColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  dangerColor: {r: 0.9, g: 0.15, b: 0.12, a: 1}
+  emptyColor: {r: 0, g: 0, b: 0, a: 1}
+  yellowAtPercent: 50
+  redAtPercent: 20
+  blinkAtPercent: 5
+  blinksPerSecond: 4
 --- !u!114 &1079388838
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3112,7 +3109,7 @@ Transform:
   m_GameObject: {fileID: 1088236120}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 3.5, y: -7.5, z: 0}
+  m_LocalPosition: {x: 6.5, y: -3.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3785,10 +3782,10 @@ MonoBehaviour:
   mode: 2
   modeButton:
     button: {fileID: 0}
-    area: {fileID: 7441310}
+    area: {fileID: 0}
     extraAreas: []
     hotkey: 0
-    label: {fileID: 7441311}
+    label: {fileID: 0}
     ignoreInteractable: 0
     debugLog: 0
   player1Corner: 0
@@ -3798,6 +3795,20 @@ MonoBehaviour:
   status: 
   margin: {x: 24, y: 24}
   moveSpeed: 12
+  showHealthPercent: 1
+  showCurrentAndMax: 0
+  healthTextSize: 0.8
+  healthTextFont: {fileID: 0}
+  smoothColorTransition: 0
+  colorFadeSeconds: 0.3
+  healthyColor: {r: 0.2, g: 0.85, b: 0.25, a: 1}
+  warningColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  dangerColor: {r: 0.9, g: 0.15, b: 0.12, a: 1}
+  emptyColor: {r: 0, g: 0, b: 0, a: 1}
+  yellowAtPercent: 50
+  redAtPercent: 20
+  blinkAtPercent: 5
+  blinksPerSecond: 4
 --- !u!4 &1579288487
 Transform:
   m_ObjectHideFlags: 0
@@ -4555,6 +4566,134 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 7100000022}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1873402610
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1873402612}
+  - component: {fileID: 1873402611}
+  m_Layer: 0
+  m_Name: HazardTileFx
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1873402611
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1873402610}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 71d987eae440c334ab58e6ddda00d36e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HazardTileFx
+  effectsEnabled: 1
+  glowEnabled: 1
+  particlesEnabled: 1
+  soundEnabled: 1
+  glowOverCharacters: 1
+  lava:
+    enabled: 1
+    glow: 1
+    glowColour: {r: 1, g: 0.85, b: 0.3, a: 1}
+    glowHighlight: {r: 1, g: 0.97, b: 0.7, a: 1}
+    glowOpacity: 1
+    glowAlways: 1
+    glowPulse: 0.35
+    glowPulseSeconds: 3.5
+    ambientLevel: 3
+    walkingLevel: 3
+    fallbackColour: {r: 1, g: 0.5, b: 0.1, a: 1}
+    sound: 1
+    stepClips: []
+    splashClips: []
+    volume: {x: 0.6, y: 0.9}
+    pitch: {x: 0.92, y: 1.08}
+  water:
+    enabled: 1
+    glow: 1
+    glowColour: {r: 0.7, g: 0.95, b: 1, a: 1}
+    glowHighlight: {r: 1, g: 1, b: 1, a: 1}
+    glowOpacity: 1
+    glowAlways: 1
+    glowPulse: 0.35
+    glowPulseSeconds: 3.5
+    ambientLevel: 3
+    walkingLevel: 3
+    fallbackColour: {r: 0.5, g: 0.8, b: 1, a: 1}
+    sound: 1
+    stepClips: []
+    splashClips: []
+    volume: {x: 0.6, y: 0.9}
+    pitch: {x: 0.92, y: 1.08}
+  shaderGlow: 0
+  glowMode: 0
+  glowOpacityAll: 1
+  glowBands: 0
+  glowBleed: 1.5
+  glowOnlyOverTiles: 1
+  glowEdgeSoftness: 0.35
+  glowTexelsPerTile: 8
+  glowOffset: {x: 0, y: 0}
+  glowShader: {fileID: 0}
+  pixelsPerUnit: 32
+  maxPieces: 160
+  pieceSizePixels: {x: 4, y: 6}
+  hopDistancePixels: {x: 10, y: 26}
+  hopHeightPixels: {x: 10, y: 22}
+  fadeStartsAt: 0.5
+  splashEverySeconds: {x: 1.5, y: 3}
+  splashDroplets: {x: 8, y: 12}
+  splashDropletPixels: {x: 3, y: 5}
+  splashReachPixels: {x: 8, y: 22}
+  splashHeightPixels: {x: 10, y: 26}
+  splashSeconds: {x: 0.5, y: 0.9}
+  splashBrighten: 0.65
+  glowFades: 1
+  glowFadeCycleSeconds: 2
+  glowFadeLowest: 0.05
+  stepPieces: {x: 2, y: 4}
+  splashPieces: {x: 5, y: 8}
+  walkingHopSeconds: {x: 0.5, y: 0.9}
+  stepDistance: 0.5
+  minStepSeconds: 0.12
+  spatialBlend: 0
+  mixerGroup: {fileID: -7128067719386893152, guid: 204ae77320b536d459d12c2126255a73, type: 2}
+  wallTilemaps: []
+  wallMask:
+    serializedVersion: 2
+    m_Bits: 0
+  wallPadding: 0.1
+  sortingOrdersAbovePlayers: 2
+  logSetup: 1
+  fallbackLavaName: lava
+  fallbackWaterName: water
+  rescanSeconds: 1
+  minRebuildSeconds: 0.5
+  bakeBudgetMs: 3
+--- !u!4 &1873402612
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1873402610}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1926839044
 GameObject:
@@ -21856,7 +21995,7 @@ Tilemap:
     m_Data: {fileID: -1628145321, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 40
+    m_RefCount: 4
     m_Data:
       e00: 1
       e01: 0
@@ -21876,7 +22015,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 40
+    m_RefCount: 4
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -37473,7 +37612,7 @@ Tilemap:
     m_Data: {fileID: -1628145321, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 221
+    m_RefCount: 196
     m_Data:
       e00: 1
       e01: 0
@@ -37493,7 +37632,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 221
+    m_RefCount: 196
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -50035,7 +50174,7 @@ Tilemap:
     m_Data: {fileID: 1304693676, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 781
+    m_RefCount: 593
     m_Data:
       e00: 1
       e01: 0
@@ -50055,7 +50194,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 781
+    m_RefCount: 593
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -57542,7 +57681,7 @@ Tilemap:
     m_Data: {fileID: 991957279319359538, guid: f32dcc02bdd4460d2912ba7c13024beb, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 44
+    m_RefCount: 7
     m_Data:
       e00: 1
       e01: 0
@@ -57562,7 +57701,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 44
+    m_RefCount: 7
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -69646,7 +69785,7 @@ Tilemap:
     m_Data: {fileID: 991957279319359538, guid: f32dcc02bdd4460d2912ba7c13024beb, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 80
+    m_RefCount: 5
     m_Data:
       e00: 1
       e01: 0
@@ -69666,7 +69805,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 80
+    m_RefCount: 5
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -92214,7 +92353,7 @@ Tilemap:
     m_Data: {fileID: 991957279319359538, guid: f32dcc02bdd4460d2912ba7c13024beb, type: 3}
   m_TileMatrixArray:
   - serializedVersion: 2
-    m_RefCount: 103
+    m_RefCount: 7
     m_Data:
       e00: 1
       e01: 0
@@ -92234,7 +92373,7 @@ Tilemap:
       e33: 1
   m_TileColorArray:
   - serializedVersion: 2
-    m_RefCount: 103
+    m_RefCount: 7
     m_Data: {r: 1, g: 1, b: 1, a: 1}
   m_TileObjectToInstantiateArray: []
   m_AnimationFrameRate: 1
@@ -96822,126 +96961,6 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 7100000052}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1873402610
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1873402612}
-  - component: {fileID: 1873402611}
-  m_Layer: 0
-  m_Name: HazardTileFx
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1873402611
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1873402610}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 71d987eae440c334ab58e6ddda00d36e, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HazardTileFx
-  effectsEnabled: 1
-  glowEnabled: 1
-  particlesEnabled: 1
-  soundEnabled: 1
-  glowOverCharacters: 1
-  lava:
-    enabled: 1
-    glow: 1
-    glowColour: {r: 1, g: 0.85, b: 0.3, a: 1}
-    glowHighlight: {r: 1, g: 0.97, b: 0.7, a: 1}
-    glowOpacity: 1
-    glowAlways: 1
-    glowPulse: 0.35
-    glowPulseSeconds: 3.5
-    ambientLevel: 3
-    walkingLevel: 3
-    fallbackColour: {r: 1, g: 0.5, b: 0.1, a: 1}
-    sound: 1
-    stepClips: []
-    splashClips: []
-    volume: {x: 0.6, y: 0.9}
-    pitch: {x: 0.92, y: 1.08}
-  water:
-    enabled: 1
-    glow: 1
-    glowColour: {r: 0.7, g: 0.95, b: 1, a: 1}
-    glowHighlight: {r: 1, g: 1, b: 1, a: 1}
-    glowOpacity: 1
-    glowAlways: 1
-    glowPulse: 0.35
-    glowPulseSeconds: 3.5
-    ambientLevel: 3
-    walkingLevel: 3
-    fallbackColour: {r: 0.5, g: 0.8, b: 1, a: 1}
-    sound: 1
-    stepClips: []
-    splashClips: []
-    volume: {x: 0.6, y: 0.9}
-    pitch: {x: 0.92, y: 1.08}
-  shaderGlow: 0
-  glowMode: 0
-  glowOpacityAll: 1
-  glowBands: 0
-  glowBleed: 1.5
-  glowOnlyOverTiles: 1
-  glowEdgeSoftness: 0.35
-  glowTexelsPerTile: 8
-  glowOffset: {x: 0, y: 0}
-  glowShader: {fileID: 0}
-  pixelsPerUnit: 32
-  maxPieces: 160
-  pieceSizePixels: {x: 4, y: 6}
-  hopDistancePixels: {x: 10, y: 26}
-  hopHeightPixels: {x: 10, y: 22}
-  fadeStartsAt: 0.5
-  ambientSecondsBetween: {x: 0.1, y: 0.3}
-  ambientHopSeconds: {x: 0.6, y: 1.1}
-  stepPieces: {x: 2, y: 4}
-  splashPieces: {x: 5, y: 8}
-  walkingHopSeconds: {x: 0.5, y: 0.9}
-  stepDistance: 0.5
-  minStepSeconds: 0.12
-  spatialBlend: 0
-  mixerGroup: {fileID: -7128067719386893152, guid: 204ae77320b536d459d12c2126255a73, type: 2}
-  wallTilemaps: []
-  wallMask:
-    serializedVersion: 2
-    m_Bits: 0
-  wallPadding: 0.1
-  sortingOrdersAbovePlayers: 2
-  logSetup: 1
-  fallbackLavaName: lava
-  fallbackWaterName: water
-  rescanSeconds: 1
-  minRebuildSeconds: 0.5
-  bakeBudgetMs: 3
---- !u!4 &1873402612
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1873402610}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:

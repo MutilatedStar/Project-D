@@ -4,8 +4,8 @@ using Ilumisoft.HealthSystem;
 /// <summary>
 /// The exit hatch. Stand on it (the robot's centre within Trigger Radius) to leave the room.
 ///
-/// Unlocked when the difficulty says so: Easy starts unlocked and cores are optional; Normal and Hard need every core in the room first
-/// (DifficultyRules.CoresRequired / HatchStartsUnlocked, never decided per room). Standing on a locked hatch only shows a reminder.
+/// Unlocked when the difficulty says so (DifficultyRules.CoresNeeded): Easy 1 core, Medium 3, Hard all of them, PVP none.
+/// Standing on a locked hatch only shows a reminder. A running Stage Marker Play takes the hatch over and this one hides.
 /// Leaving goes through PolarityRoom.CompleteRoom: score, the existing results screen (LevelResults), then the next room or the run summary.
 /// </summary>
 public class ExitHatch : MonoBehaviour
@@ -26,8 +26,22 @@ public class ExitHatch : MonoBehaviour
     {
         get
         {
-            if (DifficultyRules.HatchStartsUnlocked) return true;
-            return room == null || PolarityRun.RoomCores >= room.RequiredCores;
+            if (DifficultyRules.HatchStartsUnlocked || room == null) return true;
+            return PolarityRun.RoomCores >= Needed;
+        }
+    }
+
+    private int Needed
+    {
+        get
+        {
+            StageDefinition stage = room.GetComponent<StageDefinition>();
+            int total = 0;
+            if (stage != null)
+            {
+                for (int i = 0; i < stage.cores.Count; i++) if (stage.cores[i] != null) total++;
+            }
+            return total > 0 ? DifficultyRules.CoresNeeded(total) : room.RequiredCores;
         }
     }
 
@@ -42,6 +56,14 @@ public class ExitHatch : MonoBehaviour
 
     private void Update()
     {
+        StageMarkerPlay play = room != null ? room.GetComponent<StageMarkerPlay>() : null;
+        if (play != null && play.HandlesHatch)
+        {
+            plate.enabled = false;
+            ring.enabled = false;
+            return;
+        }
+
         bool unlocked = IsUnlocked;
         Color c = unlocked ? PolarityColors.Good : PolarityColors.Bad;
         c.a = unlocked ? 0.7f + 0.3f * Mathf.Sin(Time.time * 4f) : 0.9f;
@@ -60,7 +82,7 @@ public class ExitHatch : MonoBehaviour
             else if (Time.time >= reminderUntil)
             {
                 reminderUntil = Time.time + 2f;
-                PolarityHud.Toast("HATCH LOCKED - COLLECT THE ENERGY CORE");
+                PolarityHud.Toast("HATCH LOCKED - CORES " + PolarityRun.RoomCores + " / " + Needed);
             }
             return;
         }

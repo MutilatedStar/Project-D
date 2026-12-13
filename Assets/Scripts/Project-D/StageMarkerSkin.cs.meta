@@ -1,2 +1,18 @@
 fileFormatVersion: 2
 guid: 2cab8e75d91b7944cb1048768623a08f
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - plate: {fileID: -1289983502, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - platePressed: {fileID: -1883742010, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - doorClosed: {fileID: -196061427, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - doorOpen: {fileID: 1670945739, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - hatchLocked: {fileID: 1174120988, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - hatchUnlocked: {fileID: -793897187, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  - core: {fileID: 1425794498, guid: 46eb72a06a827d843859ee048cdea140, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

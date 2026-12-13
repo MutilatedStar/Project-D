@@ -8,6 +8,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.Tilemaps;
 using Ilumisoft.HealthSystem;
@@ -26,12 +27,11 @@ using UnityEditor.SceneManagement;
 ///
 ///   NO SKIN YET?   Every marker still gets a coloured square (the same colours as its gizmo), so nothing is ever invisible.
 ///   TOO BIG / SMALL?   Tile Size Override. 0 = it measures the Grid the room is painted on and fits each picture to one tile.
-///   HIDDEN UNDER THE TILES (or covering the robot)?   Order Offset, or type a Sorting Layer Name.
+///   DRAW ORDER     each picture is drawn just above the highest tile painted on its cell, and always UNDER a robot (or crate) standing
+///                  on it. Tick Draw Over Player to put the pictures on top of everything instead.
 ///
-/// STATES (Auto State): a plate looks pressed while a crate (a moving physics body that is not a robot) sits on it, a door opens when all
-/// its plates are pressed (and stays open if the door is set to latch), the hatch looks locked while any core marker is still active, and a
-/// core disappears when its marker is switched off or destroyed. If your Polarity Room already decides these, switch Auto State off and call
-/// SetDoorOpen / SetPlatePressed / SetHatchUnlocked / SetCoreCollected from it instead.
+/// STATES: Stage Marker Play decides them (and calls SetDoorOpen / SetPlatePressed / SetHatchUnlocked / SetCoreCollected). Auto State
+/// is only the fallback for a stage without it: the hatch looks locked until the difficulty's core count is met.
 /// </summary>
 [ExecuteAlways]
 [DisallowMultipleComponent]
@@ -57,13 +57,15 @@ public class StageMarkerArt : MonoBehaviour
     [Header("Draw order")]
     [Tooltip("Empty = copy the sorting layer of the room's Middleground / Collectable tilemap. Type a sorting layer's name to force one.")]
     public string sortingLayerName = "";
-    [Tooltip("Added to the tilemap's own Order in Layer. Raise it if the art hides under the tiles, lower it if it covers the robot.")]
+    [Tooltip("How far above the tile under a marker its picture is drawn (at least 1).")]
     public int orderOffset = 1;
+    [Tooltip("OFF: a robot standing on a marker is drawn over its picture. ON: the pictures are on the very top sorting layer, over the robot too.")]
+    public bool drawOverPlayer = false;
 
     [Header("Behaviour")]
     [Tooltip("Pictures change by themselves (plate pressed, door open, hatch unlocked). Turn off if your Polarity Room drives them.")]
     public bool autoState = true;
-    [Tooltip("The hatch looks locked while a core marker is still active. Turn off if the hatch is unlocked from the start (Easy).")]
+    [Tooltip("The hatch looks locked until the difficulty's core count is met (Easy 1, Medium 3, Hard all).")]
     public bool hatchFollowsCores = true;
     [Tooltip("Turn laser-gate doors a quarter turn when the door runs up-and-down.")]
     public bool rotateDoorsToFit = true;
@@ -77,6 +79,8 @@ public class StageMarkerArt : MonoBehaviour
         public SpriteRenderer sr;
         public Transform marker;
         public float fraction;
+        public int extra;       // order above its neighbours
+        public bool crates;     // a crate can stand on this one
     }
 
     private class PlatePiece : Piece
@@ -111,6 +115,8 @@ public class StageMarkerArt : MonoBehaviour
     private readonly List<PlatePiece> platePieces = new List<PlatePiece>();
     private readonly List<Piece> corePieces = new List<Piece>();              // same order as stage.cores
     private Piece hatchPiece;
+    private readonly List<Piece> allPieces = new List<Piece>();
+    private readonly List<TilemapRenderer> tileRenderers = new List<TilemapRenderer>();
     private bool hatchUnlocked;
     private bool built;
     private int signature;
@@ -211,8 +217,8 @@ public class StageMarkerArt : MonoBehaviour
             if (stages[i] == null) continue;
             if (stages[i].GetComponent<StageMarkerArt>() == null) stages[i].gameObject.AddComponent<StageMarkerArt>();
 
-            // A puzzle stage with no Polarity Room has nothing that makes its cores, plates, doors and hatch work: Stage Marker Play does.
-            if (stages[i].mode == StageMode.Puzzle && stages[i].GetComponent("PolarityRoom") == null && stages[i].GetComponent<StageMarkerPlay>() == null)
+            // Every puzzle stage gets Stage Marker Play: it is what makes the cores and hatch work (with or without a Polarity Room).
+            if (stages[i].mode == StageMode.Puzzle && stages[i].GetComponent<StageMarkerPlay>() == null)
             {
                 stages[i].gameObject.AddComponent<StageMarkerPlay>();
             }
@@ -244,11 +250,13 @@ public class StageMarkerArt : MonoBehaviour
         cell = MeasureCell();
         floorOrder = ResolveOrder(new[] { "Middleground", "Middle", "Floor" });
         pickupOrder = ResolveOrder(new[] { "Collectable", "Collectible", "Pickup", "Middleground" });
+        tileRenderers.Clear();
+        tileRenderers.AddRange(FindObjectsByType<TilemapRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None));
 
         // Exit hatch. Locked while any core marker is still active (when the hatch follows the cores).
         if (stage.exitHatch != null)
         {
-            hatchUnlocked = !(hatchFollowsCores && AnyCoreActive());
+            hatchUnlocked = HatchShouldBeOpen();
             hatchPiece = MakeArt(stage.exitHatch, "Hatch", hatchUnlocked ? Sk(s => s.hatchUnlocked) : Sk(s => s.hatchLocked),
                                  hatchUnlocked ? HatchOpenColor : DoorColor, hatchSize, floorOrder, 0);
         }
@@ -289,6 +297,7 @@ public class StageMarkerArt : MonoBehaviour
                     {
                         existing = new PlatePiece();
                         Piece made = MakeArt(plate, "Plate", Sk(s => s.plate), PlateColor, plateSize, floorOrder, 0);
+                        made.crates = true;
                         existing.sr = made.sr;
                         existing.marker = made.marker;
                         existing.fraction = made.fraction;
@@ -310,6 +319,8 @@ public class StageMarkerArt : MonoBehaviour
                 corePieces.Add(core == null ? null : MakeArt(core, "Core", Sk(s => s.core), StageDefinition.CoreGizmoColor, coreSize, pickupOrder, 1));
             }
         }
+
+        LateUpdate();   // put everything on the right layer straight away
     }
 
     private Sprite Sk(System.Func<StageMarkerSkin, Sprite> pick)
@@ -336,6 +347,8 @@ public class StageMarkerArt : MonoBehaviour
         piece.sr = sr;
         piece.marker = marker;
         piece.fraction = fraction;
+        piece.extra = extraOrder;
+        allPieces.Add(piece);
         Apply(piece, sprite, placeholder);
         return piece;
     }
@@ -383,6 +396,7 @@ public class StageMarkerArt : MonoBehaviour
         doorPieces.Clear();
         platePieces.Clear();
         corePieces.Clear();
+        allPieces.Clear();
         hatchPiece = null;
 
         if (stage == null) return;
@@ -590,17 +604,148 @@ public class StageMarkerArt : MonoBehaviour
         return false;
     }
 
-    // ------------------------------------------------------------------ states while playing
+    // ------------------------------------------------------------------ draw order
 
-    private bool AnyCoreActive()
+    private void LateUpdate()
     {
-        if (stage.cores == null) return false;
-        for (int i = 0; i < stage.cores.Count; i++)
+        if (!built) return;
+        for (int i = 0; i < allPieces.Count; i++) Place(allPieces[i]);
+    }
+
+    // Is (layer, order) drawn on top of (otherLayer, otherOrder)?
+    private static bool DrawsAbove(int layer, int order, int otherLayer, int otherOrder)
+    {
+        int a = SortingLayer.GetLayerValueFromID(layer);
+        int b = SortingLayer.GetLayerValueFromID(otherLayer);
+        return a != b ? a > b : order > otherOrder;
+    }
+
+    private void Place(Piece piece)
+    {
+        if (piece.sr == null || piece.marker == null) return;
+
+        Vector3 at = piece.marker.position;
+        int layer = floorOrder.layerId;
+        int order = floorOrder.order;
+        Material material = PolarityArt.SpriteMaterial;   // the material this project's sprites are known to render with
+
+        // The highest tile painted on this marker's cell, whichever tilemap it is on.
+        bool found = false;
+        for (int i = 0; i < tileRenderers.Count; i++)
         {
-            Transform core = stage.cores[i];
-            if (core != null && core.gameObject.activeInHierarchy) return true;
+            TilemapRenderer r = tileRenderers[i];
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+
+            Tilemap map = r.GetComponent<Tilemap>();
+            Vector3Int c = map.WorldToCell(new Vector3(at.x, at.y, map.transform.position.z));
+            c.z = 0;
+            if (!map.HasTile(c)) continue;
+            if (found && !DrawsAbove(r.sortingLayerID, r.sortingOrder, layer, order)) continue;
+
+            found = true;
+            layer = r.sortingLayerID;
+            order = r.sortingOrder;
+            if (PolarityArt.SpriteMaterial == null) material = r.sharedMaterial;
+        }
+        int tileLayer = layer, tileOrder = order;
+        order += Mathf.Max(1, orderOffset) + piece.extra;
+
+        if (!string.IsNullOrEmpty(sortingLayerName))
+        {
+            int forced = SortingLayer.NameToID(sortingLayerName);
+            if (SortingLayer.IsValid(forced)) layer = forced;
+        }
+
+        if (drawOverPlayer)
+        {
+            SortingLayer[] layers = SortingLayer.layers;
+            for (int i = 0; i < layers.Length; i++)
+            {
+                if (layers[i].value > SortingLayer.GetLayerValueFromID(layer)) layer = layers[i].id;
+            }
+            order = 30000 + piece.extra;
+        }
+        else if (Application.isPlaying)
+        {
+            StayUnderMovers(piece, at, found, tileLayer, tileOrder, ref layer, ref order);
+        }
+
+        piece.sr.sortingLayerID = layer;
+        piece.sr.sortingOrder = order;
+        if (material != null && piece.sr.sharedMaterial != material) piece.sr.sharedMaterial = material;
+    }
+
+    // Whatever stands on a marker (a robot, or the crate on a plate) is drawn over its picture.
+    private void StayUnderMovers(Piece piece, Vector3 at, bool onTile, int tileLayer, int tileOrder, ref int layer, ref int order)
+    {
+        List<Transform> movers = new List<Transform>();
+        for (int i = 0; i < CoopHealth.Players.Count; i++)
+        {
+            CoopHealth p = CoopHealth.Players[i];
+            if (p != null && Vector2.Distance(PolarityPlayer.Center(p), at) <= cell * 1.25f) movers.Add(p.transform);
+        }
+        if (piece.crates)
+        {
+            Collider2D[] hits = Physics2D.OverlapCircleAll(at, 0.45f * cell);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Rigidbody2D body = hits[i].attachedRigidbody;
+                if (body != null && body.bodyType != RigidbodyType2D.Static) movers.Add(body.transform);
+            }
+        }
+
+        for (int m = 0; m < movers.Count; m++)
+        {
+            SpriteRenderer[] parts = movers[m].GetComponentsInChildren<SpriteRenderer>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                SpriteRenderer part = parts[i];
+                if (!part.enabled || part.name.Contains("Shadow") || part.name.StartsWith(ArtPrefix)) continue;
+
+                // A sprite inside a Sorting Group is drawn where the group says.
+                SortingGroup group = part.GetComponentInParent<SortingGroup>();
+                bool grouped = group != null && group.enabled;
+                int moverLayer = grouped ? group.sortingLayerID : part.sortingLayerID;
+                int moverOrder = grouped ? group.sortingOrder : part.sortingOrder;
+
+                if (DrawsAbove(moverLayer, moverOrder, layer, order)) continue;                    // already on top
+                if (onTile && !DrawsAbove(moverLayer, moverOrder, tileLayer, tileOrder)) continue;  // the tile hides it anyway
+                layer = moverLayer;
+                order = moverOrder - 1;
+            }
+        }
+    }
+
+    /// <summary>True when this marker is showing a real sprite (not the coloured square).</summary>
+    public bool HasRealArt(Transform marker)
+    {
+        for (int i = 0; i < allPieces.Count; i++)
+        {
+            Piece p = allPieces[i];
+            if (p.marker == marker && p.sr != null && p.sr.sprite != null && p.sr.sprite != _square) return true;
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ states while playing
+
+    // Same rule as the gameplay: DifficultyRules says how many cores open the hatch (PVP: none).
+    private bool HatchShouldBeOpen()
+    {
+        int total = 0, taken = 0;
+        if (stage.cores != null)
+        {
+            for (int i = 0; i < stage.cores.Count; i++)
+            {
+                Transform core = stage.cores[i];
+                if (core == null) continue;
+                total++;
+                if (!core.gameObject.activeSelf) taken++;
+            }
+        }
+        if (total == 0 || !hatchFollowsCores) return true;
+        if (!Application.isPlaying) return false;
+        return DifficultyRules.HatchStartsUnlocked || taken >= DifficultyRules.CoresNeeded(total);
     }
 
     // A crate is a moving physics body that is not a robot. Triggers (the pulse beam, pickups) and the level's own static colliders don't count.
@@ -684,7 +829,7 @@ public class StageMarkerArt : MonoBehaviour
     private void UpdateHatch()
     {
         if (hatchPiece == null) return;
-        ShowHatch(!(hatchFollowsCores && AnyCoreActive()));
+        ShowHatch(HatchShouldBeOpen());
     }
 
     private void ShowHatch(bool unlocked)
@@ -743,7 +888,7 @@ public class StageMarkerArt : MonoBehaviour
         string layer = SortingLayer.IsValid(floorOrder.layerId) ? SortingLayer.IDToName(floorOrder.layerId) : "Default";
         return name + ": tile = " + cell.ToString("0.###") + " world units, " + platePieces.Count + " plates, " + doorPieces.Count + " doors, "
              + corePieces.Count + " cores, hatch " + (hatchPiece != null ? "yes" : "NO (add one in Stage Definition)")
-             + "; drawn on sorting layer '" + layer + "' at order " + (floorOrder.order + orderOffset);
+             + "; drawn just above the tiles under each marker (fallback layer '" + layer + "')";
     }
 }
 
@@ -808,10 +953,6 @@ public static class StageMarkerArtLinker
             art.Rebuild();
             EditorSceneManager.MarkSceneDirty(s.gameObject.scene);
             report.AppendLine(art.Describe());
-            if (s.GetComponent("PolarityRoom") != null)
-            {
-                report.AppendLine("   (" + s.name + " also has a Polarity Room. If it already makes the cores, plates and doors work, untick Stage Marker Play on this stage.)");
-            }
         }
 
         Selection.activeObject = skin;
@@ -822,6 +963,47 @@ public static class StageMarkerArtLinker
         {
             EditorUtility.DisplayDialog("Stage Marker Art", missing + " sprite(s) were not found, so those markers stay coloured squares.\n\n"
                                       + "See the Console for which ones, or drag sprites into the Stage Marker Skin by hand.", "OK");
+        }
+    }
+
+    // Fills any EMPTY skin slot by itself after scripts compile, so the real art shows without anyone running the menu.
+    [InitializeOnLoadMethod]
+    private static void AutoFillSoon()
+    {
+        EditorApplication.delayCall += AutoFill;
+    }
+
+    private static void AutoFill()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+
+        StageMarkerSkin skin = GetOrCreateSkin();
+        if (skin.plate != null && skin.platePressed != null && skin.doorClosed != null && skin.doorOpen != null
+            && skin.hatchLocked != null && skin.hatchUnlocked != null && skin.core != null) return;
+
+        Sprite pad = FromTile("Decor_Pad_Plus");
+        Sprite gateRed = FromTile("Decor_Laser_Gate_Red");
+        Sprite gateOff = FromTile("Decor_Laser_Gate_Off");
+        List<Sprite> sheet = LoadSheet(pad != null ? pad : (gateRed != null ? gateRed : gateOff));
+
+        if (skin.plate == null) skin.plate = pad != null ? pad : Sheet(sheet, 40, 0, 64);
+        if (skin.platePressed == null) skin.platePressed = Sheet(sheet, 49, 144, 64);
+        if (skin.doorClosed == null) skin.doorClosed = gateRed != null ? gateRed : Sheet(sheet, 64, 64, 32);
+        if (skin.doorOpen == null) skin.doorOpen = gateOff != null ? gateOff : Sheet(sheet, 63, 48, 32);
+        if (skin.hatchLocked == null) skin.hatchLocked = Sheet(sheet, 39, 144, 80);
+        if (skin.hatchUnlocked == null) skin.hatchUnlocked = Sheet(sheet, 38, 128, 80);
+        if (skin.core == null) skin.core = Sheet(sheet, 58, 128, 48);
+        if (skin.core == null) skin.core = FromTile("Decor_Battery_Cell");
+
+        EditorUtility.SetDirty(skin);
+        AssetDatabase.SaveAssets();
+
+        StageMarkerArt[] arts = Object.FindObjectsByType<StageMarkerArt>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < arts.Length; i++) arts[i].Rebuild();
+
+        if (skin.core == null || skin.hatchLocked == null || skin.plate == null)
+        {
+            Debug.LogWarning("Stage Marker Art: some sprites were not found. Drag them into Assets/Resources/StageMarkerSkin by hand.", skin);
         }
     }
 
