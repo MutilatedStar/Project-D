@@ -87,7 +87,7 @@ public class StageDefinition : MonoBehaviour
     public List<StageDoor> doors = new List<StageDoor>();
 
     [Header("Energy cores")]
-    [Tooltip("One marker per energy core in this room. Add a marker to add a core, delete it to remove one. Normal and Hard need every core to open the hatch.")]
+    [Tooltip("One marker per energy core in this room. Add a marker to add a core, delete it to remove one. Opening the hatch takes 1 core on Easy, 3 on Medium and all of them on Hard.")]
     public List<Transform> cores = new List<Transform>();
 
     public string Id { get { return string.IsNullOrEmpty(stageId) ? MakeId(name) : stageId; } }

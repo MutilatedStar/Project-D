@@ -10,6 +10,7 @@ using UnityEngine;
 ///   grey text under it: exactly what that row works out to (P / A requirements and every time and score tier)
 ///   More: the stage id, a name, and "Set every number myself" for full control of a row
 ///
+/// Cores is how many the room HAS. How many of them P needs comes from the difficulty (DifficultyRules): Easy 1, Medium 3, Hard all.
 /// At the bottom, "Try a result" asks "what rank would 55 seconds and 400 points give in room 3?" using the real rules.
 /// Put this file anywhere in Assets (it only exists in the Editor).
 /// </summary>
@@ -24,6 +25,7 @@ public class RankSettingsEditor : Editor
     private static int tryScore = 400;
     private static int tryCoresTotal = 5;
     private static int tryCoresTaken = 5;
+    private static FoeController.Difficulty tryDifficulty = FoeController.Difficulty.Normal;
 
     // The row buttons only note what was asked; the list itself is changed after everything has been drawn.
     private bool pendingAddRow;
@@ -78,7 +80,8 @@ public class RankSettingsEditor : Editor
         EditorGUILayout.HelpBox(
             "One row per room. Type only what is different for that room: a box left at 0 (Cores: -1) uses the default targets above. " +
             "The other tiers are worked out from your numbers in the same proportions as the defaults, and the grey text under each row shows exactly what you get. " +
-            "Open 'More' on a row to set a stage or to type every number yourself.",
+            "Open 'More' on a row to set a stage or to type every number yourself. " +
+            "Cores is how many the room has; P needs 1 of them on Easy, 3 on Medium and all of them on Hard.",
             MessageType.None);
 
         for (int i = 0; i < list.arraySize; i++)
@@ -193,8 +196,9 @@ public class RankSettingsEditor : Editor
 
         string coreText;
         if (t.totalCollectables == 0) coreText = " (no cores in this room)";
-        else if (t.totalCollectables > 0) coreText = " and all " + t.totalCollectables + " cores";
-        else coreText = " and every core";
+        else coreText = " and cores: Easy " + CoresText(FoeController.Difficulty.Easy, t.totalCollectables) +
+                        " / Medium " + CoresText(FoeController.Difficulty.Normal, t.totalCollectables) +
+                        " / Hard " + CoresText(FoeController.Difficulty.Hard, t.totalCollectables);
 
         string start = current.IsBlank ? "Uses the defaults.  " : "";
 
@@ -205,6 +209,14 @@ public class RankSettingsEditor : Editor
                "    SLOW <= " + RankCalc.FormatTime(t.slowSeconds) + "\n" +
                "Score    HIGH >= " + RankCalc.FormatScore(t.highScore) + "    MEDIUM >= " + RankCalc.FormatScore(t.mediumScore) +
                "    LOW >= " + RankCalc.FormatScore(t.lowScore);
+    }
+
+    // total -1 = counted when the room starts, so Easy and Medium show their usual numbers and Hard shows "all".
+    private static string CoresText(FoeController.Difficulty difficulty, int total)
+    {
+        if (total > 0) return DifficultyRules.CoresNeededFor(difficulty, total).ToString();
+        if (difficulty == FoeController.Difficulty.Hard) return "all";
+        return (difficulty == FoeController.Difficulty.Easy ? DifficultyRules.EasyCoresNeeded : DifficultyRules.NormalCoresNeeded).ToString();
     }
 
     private static RankTargetOverride ReadRow(SerializedProperty row)
@@ -259,16 +271,19 @@ public class RankSettingsEditor : Editor
         tryRoom = Mathf.Max(0, EditorGUILayout.IntField("Room", tryRoom));
         trySeconds = Mathf.Max(0f, EditorGUILayout.FloatField("Time (seconds)", trySeconds));
         tryScore = Mathf.Max(0, EditorGUILayout.IntField("Score (all players)", tryScore));
+        tryDifficulty = (FoeController.Difficulty)EditorGUILayout.EnumPopup(new GUIContent("Difficulty", "Normal is Medium. Only changes the cores P needs."), tryDifficulty);
         tryCoresTotal = Mathf.Max(0, EditorGUILayout.IntField("Cores in the room", tryCoresTotal));
         tryCoresTaken = Mathf.Clamp(EditorGUILayout.IntField("Cores taken", tryCoresTaken), 0, tryCoresTotal);
 
         RankTargets t = settings.TargetsFor(tryStage, tryRoom);
+        int needed = DifficultyRules.CoresNeededFor(tryDifficulty, tryCoresTotal);
         int timeTier;
         int scoreTier;
-        LevelRank rank = RankCalc.Compute(settings, t, trySeconds, tryScore, tryCoresTaken, tryCoresTotal, out timeTier, out scoreTier);
+        LevelRank rank = RankCalc.Compute(settings, t, trySeconds, tryScore, tryCoresTaken, tryCoresTotal, needed, out timeTier, out scoreTier);
 
         EditorGUILayout.HelpBox(
-            "Rank " + rank + "  (" + RankCalc.Word((int)rank) + ")      time: " + RankCalc.TimeTierName(timeTier) + "      score: " + RankCalc.ScoreTierName(scoreTier),
+            "Rank " + rank + "  (" + RankCalc.Word((int)rank) + ")      time: " + RankCalc.TimeTierName(timeTier) + "      score: " + RankCalc.ScoreTierName(scoreTier) +
+            "      cores needed for P: " + needed,
             MessageType.None);
         EditorGUI.indentLevel--;
     }

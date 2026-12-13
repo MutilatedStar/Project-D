@@ -14,6 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageCatalog
   stageScene: Puzzle
   stages:
+  - id: stagemarkerart
+    displayName: StageMarkerArt
+    mode: 0
+    order: 0
+    thumbnail: {fileID: 0}
+    description: 
   - id: cable-run
     displayName: Cable Run
     mode: 0

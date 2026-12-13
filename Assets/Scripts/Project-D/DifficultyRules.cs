@@ -28,8 +28,10 @@ using UnityEngine;
 ///   TickRateScale   1 / 1.5 / 2.5 for Active: how much FASTER the battery tick (HealthDrain) ticks.
 ///   TickDamageScale 1 on every difficulty, 4 while Hard's danger mode is on: what each tick's damage is multiplied by.
 ///   ScoreScale      0.5 / 1 / 2 for Active (Polarity Shift's score multiplier).
-///   CoresRequired   Normal and Hard: the exit hatch needs the room's energy cores. Easy: cores are optional.
-///   HatchStartsUnlocked  Easy only.
+///   CoresNeeded(n)  how many of a room's n cores it takes to open the exit hatch, and to earn a P rank: Easy 1, Medium 3, Hard all of them
+///                   (never more than the room has). PVP: none.
+///   CoresRequired   every difficulty. PVP: cores are optional.
+///   HatchStartsUnlocked  PVP only.
 ///   DangerMode      Hard only: switched on by the DANGER COUNTDOWN three minutes (DangerDelaySeconds) of play into a room. Damage goes to 4x,
 ///                   the tick hits 4x, and every robot glows red (PlayerHazardFx draws it).
 ///   StartDangerTimer()  THE ROOM CALLS THIS when it begins (a new room, or the same room started over). It starts the countdown from 0.
@@ -66,6 +68,10 @@ public static class DifficultyRules
 
     /// <summary>Hard difficulty, danger mode: what each battery tick's damage is multiplied by. (Outside danger mode it is 1 on every difficulty.)</summary>
     public const float DangerTickDamageScale = 4f;
+
+    // Cores it takes to open the exit hatch and to earn a P rank. Hard has no number: it takes every core in the room.
+    public const int EasyCoresNeeded = 1;
+    public const int NormalCoresNeeded = 3;
 
     /// <summary>Hard difficulty: seconds in a room before danger mode switches on.</summary>
     public const float DangerDelaySeconds = 180f;
@@ -199,16 +205,37 @@ public static class DifficultyRules
         }
     }
 
-    /// <summary>Normal and Hard: the exit hatch needs the room's energy cores. Easy: cores are optional.</summary>
-    public static bool CoresRequired
+    /// <summary>How many cores this difficulty asks for in a room that has coresInRoom of them: Easy 1, Medium 3, Hard all.
+    /// Never more than the room has, so a room with 2 cores asks for 2 on Medium. Ignores PVP (see CoresNeeded).</summary>
+    public static int CoresNeededFor(FoeController.Difficulty difficulty, int coresInRoom)
     {
-        get { return Active != FoeController.Difficulty.Easy; }
+        if (coresInRoom <= 0) return 0;
+
+        switch (difficulty)
+        {
+            case FoeController.Difficulty.Easy: return Mathf.Min(EasyCoresNeeded, coresInRoom);
+            case FoeController.Difficulty.Hard: return coresInRoom;
+            default: return Mathf.Min(NormalCoresNeeded, coresInRoom);
+        }
     }
 
-    /// <summary>Easy: exit hatches start unlocked.</summary>
+    /// <summary>How many cores are needed right now to open the exit hatch and to earn a P rank. 0 in PVP.
+    /// The hatch opens when the cores taken are at or over this number.</summary>
+    public static int CoresNeeded(int coresInRoom)
+    {
+        return PvpMode.Enabled ? 0 : CoresNeededFor(Active, coresInRoom);
+    }
+
+    /// <summary>The exit hatch needs cores on every difficulty (CoresNeeded says how many). PVP: cores are optional.</summary>
+    public static bool CoresRequired
+    {
+        get { return !PvpMode.Enabled; }
+    }
+
+    /// <summary>PVP: exit hatches start unlocked.</summary>
     public static bool HatchStartsUnlocked
     {
-        get { return Active == FoeController.Difficulty.Easy; }
+        get { return PvpMode.Enabled; }
     }
 
     /// <summary>Hard: when one player dies, every other player that counts dies with them. Never in PVP.</summary>

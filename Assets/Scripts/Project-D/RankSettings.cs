@@ -17,6 +17,7 @@ using UnityEngine;
 ///            at or over Low         -> LOW
 ///            under Low              -> NONE
 ///   CORES    how many energy cores (and ScorePickups) were taken, out of how many the room has.
+///            P needs as many as the difficulty asks for: Easy 1, Medium 3, Hard all (DifficultyRules.CoresNeeded).
 /// </summary>
 [Serializable]
 public class RankTargets
@@ -26,7 +27,7 @@ public class RankTargets
     // Tools > Stages > Reset Default Targets To Project D puts back.
     //   Times are the same as before (60 / 90 / 150 s).
     //   Scores are about a third of what they were (1500 / 800 / 300 -> 500 / 250 / 100) because rooms now have far fewer collectables.
-    // Remember: P needs EVERY core as well as the High score, so High should never be more than the room can really pay out.
+    // Remember: P needs the difficulty's cores (Hard: every one) as well as the High score, so High has to be reachable.
     // ------------------------------------------------------------------------------------------------------------
 
     [Header("Time (seconds)")]
@@ -47,7 +48,8 @@ public class RankTargets
 
     [Header("Cores")]
     [Tooltip("How many cores the room has. -1 = count them automatically when the room starts (every energy core in the room, plus every uncollected ScorePickup that is closer to this room than to any other). " +
-             "Type a number if the automatic count is wrong for this room. 0 = the room has no cores, so P only needs a fast time and a high score.")]
+             "Type a number if the automatic count is wrong for this room. 0 = the room has no cores, so P only needs a fast time and a high score. " +
+             "This is how many the room HAS. P needs 1 of them on Easy, 3 on Medium and all of them on Hard.")]
     [Min(-1)] public int totalCollectables = -1;
 
     /// <summary>Keeps Fast &lt;= Medium &lt;= Slow and High &gt;= Medium &gt;= Low, so a typo can't make a tier impossible to reach.</summary>
@@ -92,7 +94,7 @@ public class RankTargetOverride
     [Tooltip("QUICK: the FAST time for this room, in seconds. P, S and A need it. GOOD and SLOW follow from it in the same proportions as the defaults. 0 = use the default.")]
     [Min(0f)] public float parSeconds = 0f;
     [Tooltip("QUICK: the HIGH score for this room. P and S need it. MEDIUM and LOW follow from it in the same proportions as the defaults. 0 = use the default. " +
-             "Keep it at or under what the room can really pay out, because P also needs every core.")]
+             "Keep it reachable, because P also needs the difficulty's cores (Easy 1, Medium 3, Hard all).")]
     [Min(0)] public int topScore = 0;
     [Tooltip("QUICK: how many cores this room has. -1 = same as the default (counted automatically unless the default says otherwise). 0 = no cores.")]
     [Min(-1)] public int gems = -1;
@@ -163,8 +165,8 @@ public class RankTargetOverride
 ///   (If a row is missing, press "Add rows for rooms 1-N" under the table.)
 ///
 /// THE RANKS (P is the best):
-///   P   PERFECT      every core + a FAST time + a HIGH score
-///   S   WONDERFUL    a FAST time + a HIGH score, but some cores missed
+///   P   PERFECT      the difficulty's cores (Easy 1, Medium 3, Hard all) + a FAST time + a HIGH score
+///   S   WONDERFUL    a FAST time + a HIGH score, but short on cores
 ///   A   GREAT        a FAST time + at least a MEDIUM score
 ///   B / C / D / F    everything else, by points:  time tier (0-3) + score tier (0-3)   ->   B at B Points or more, C at C Points, D at D Points, else F
 ///   So a slow clear can never be P, S or A, however many points it earned: time is part of every rank.
@@ -197,7 +199,8 @@ public class RankSettings : ScriptableObject
     [Range(1, 6)] public int cPoints = 3;
     [Tooltip("D needs at least this many points (of 6). Under it the rank is F.")]
     [Range(1, 6)] public int dPoints = 2;
-    [Tooltip("S needs at least this share of the cores (0 = any, so S only needs a fast time and a high score). Under it a fast, high-scoring room is an A.")]
+    [Tooltip("Only used when a room is cleared with fewer cores than the difficulty asks for: S then needs at least this share of the room's cores " +
+             "(0 = any, so S only needs a fast time and a high score). Under it a fast, high-scoring room is an A.")]
     [Range(0f, 1f)] public float sMinCollectFraction = 0f;
 
     [Header("Missing a room")]

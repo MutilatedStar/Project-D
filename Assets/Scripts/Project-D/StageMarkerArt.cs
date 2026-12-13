@@ -1,0 +1,874 @@
+// StageMarkerArt.cs - Project D "Polarity Shift"
+// Gives the bare markers on a StageDefinition (pressure plates, door blocks, exit hatch, energy cores) real pictures from the
+// Tile_Palette, so they can be seen and used in the Scene view and in the game.
+// Source: written with Claude (Anthropic) for Project D. Art: the SciFi_Tileset_Pixel spritesheet through the "Polarity Shift Rooms"
+// palette (Decor_Pad_Plus, Decor_Laser_Gate_Red, Decor_Laser_Gate_Off) - give it a CREDITS.md entry like the rest of the art.
+
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.Tilemaps;
+using Ilumisoft.HealthSystem;
+#if UNITY_EDITOR
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+#endif
+
+/// <summary>
+/// The pictures used for the markers. One shared asset (Assets/Resources/StageMarkerSkin.asset), filled in for you by
+/// Tools > Stages > Link Marker Art To Palette. Change any slot here and EVERY stage changes with it.
+/// </summary>
+[CreateAssetMenu(fileName = "StageMarkerSkin", menuName = "Stages/Stage Marker Skin")]
+public class StageMarkerSkin : ScriptableObject
+{
+    [Header("Pressure plate")]
+    [Tooltip("The plate with nothing on it.")]
+    public Sprite plate;
+    [Tooltip("The plate while a crate is on it.")]
+    public Sprite platePressed;
+
+    [Header("Barrier door (one picture per door block)")]
+    [Tooltip("The door while it blocks the way.")]
+    public Sprite doorClosed;
+    [Tooltip("The door once the plates have opened it.")]
+    public Sprite doorOpen;
+
+    [Header("Exit hatch")]
+    [Tooltip("The hatch while cores are still missing.")]
+    public Sprite hatchLocked;
+    [Tooltip("The hatch once it can be used.")]
+    public Sprite hatchUnlocked;
+
+    [Header("Energy core")]
+    public Sprite core;
+}
+
+/// <summary>
+/// Put on the same object as a Stage Definition (the link tool and the game both add it for you). It draws a picture on every marker of
+/// that stage: the plates, the door blocks, the exit hatch and the energy cores. Nothing is saved into the scene: the pictures are made
+/// when the scene opens (and live in the Scene view while you edit), so adding a door or a core with the Stage Definition buttons
+/// gives it a picture right away.
+///
+///   NO SKIN YET?   Every marker still gets a coloured square (the same colours as its gizmo), so nothing is ever invisible.
+///   TOO BIG / SMALL?   Tile Size Override. 0 = it measures the Grid the room is painted on and fits each picture to one tile.
+///   HIDDEN UNDER THE TILES (or covering the robot)?   Order Offset, or type a Sorting Layer Name.
+///
+/// STATES (Auto State): a plate looks pressed while a crate (a moving physics body that is not a robot) sits on it, a door opens when all
+/// its plates are pressed (and stays open if the door is set to latch), the hatch looks locked while any core marker is still active, and a
+/// core disappears when its marker is switched off or destroyed. If your Polarity Room already decides these, switch Auto State off and call
+/// SetDoorOpen / SetPlatePressed / SetHatchUnlocked / SetCoreCollected from it instead.
+/// </summary>
+[ExecuteAlways]
+[DisallowMultipleComponent]
+[RequireComponent(typeof(StageDefinition))]
+[AddComponentMenu("Stages/Stage Marker Art")]
+public class StageMarkerArt : MonoBehaviour
+{
+    /// <summary>Every picture object this script makes starts with this name, so old ones can always be found and removed.</summary>
+    public const string ArtPrefix = "~Marker Art";
+
+    [Header("Pictures")]
+    [Tooltip("The pictures to use. Empty = Resources/StageMarkerSkin (made by Tools > Stages > Link Marker Art To Palette).")]
+    public StageMarkerSkin skin;
+
+    [Header("Size (1 = fills one tile)")]
+    [Tooltip("0 = measure the Grid the room is painted on. Type a number (world units per tile) only if the pictures come out the wrong size.")]
+    [Min(0f)] public float tileSizeOverride = 0f;
+    [Range(0.2f, 1.5f)] public float plateSize = 0.9f;
+    [Range(0.2f, 1.5f)] public float doorSize = 1f;
+    [Range(0.2f, 1.5f)] public float hatchSize = 1f;
+    [Range(0.2f, 1.5f)] public float coreSize = 0.75f;
+
+    [Header("Draw order")]
+    [Tooltip("Empty = copy the sorting layer of the room's Middleground / Collectable tilemap. Type a sorting layer's name to force one.")]
+    public string sortingLayerName = "";
+    [Tooltip("Added to the tilemap's own Order in Layer. Raise it if the art hides under the tiles, lower it if it covers the robot.")]
+    public int orderOffset = 1;
+
+    [Header("Behaviour")]
+    [Tooltip("Pictures change by themselves (plate pressed, door open, hatch unlocked). Turn off if your Polarity Room drives them.")]
+    public bool autoState = true;
+    [Tooltip("The hatch looks locked while a core marker is still active. Turn off if the hatch is unlocked from the start (Easy).")]
+    public bool hatchFollowsCores = true;
+    [Tooltip("Turn laser-gate doors a quarter turn when the door runs up-and-down.")]
+    public bool rotateDoorsToFit = true;
+    [Tooltip("Cores float up and down a little while playing.")]
+    public bool bobCores = true;
+
+    // ------------------------------------------------------------------ internals
+
+    private class Piece
+    {
+        public SpriteRenderer sr;
+        public Transform marker;
+        public float fraction;
+    }
+
+    private class PlatePiece : Piece
+    {
+        public bool pressed;
+    }
+
+    private class DoorPiece
+    {
+        public StageDoor door;
+        public readonly List<Piece> blocks = new List<Piece>();
+        public readonly List<PlatePiece> plates = new List<PlatePiece>();
+        public bool open;
+        public bool latched;
+    }
+
+    private struct DrawOrder
+    {
+        public int layerId;
+        public int order;
+        public int unityLayer;
+    }
+
+    private static readonly Color PlateColor = new Color(1.00f, 0.90f, 0.25f, 1f);
+    private static readonly Color DoorColor = new Color(1.00f, 0.30f, 0.30f, 1f);
+    private static readonly Color DoorOpenColor = new Color(1.00f, 0.30f, 0.30f, 0.25f);
+    private static readonly Color HatchOpenColor = new Color(0.30f, 1.00f, 0.55f, 1f);
+
+    private StageDefinition stage;
+    private StageMarkerSkin activeSkin;
+    private readonly List<DoorPiece> doorPieces = new List<DoorPiece>();      // same order as stage.doors (an entry is null for a null door)
+    private readonly List<PlatePiece> platePieces = new List<PlatePiece>();
+    private readonly List<Piece> corePieces = new List<Piece>();              // same order as stage.cores
+    private Piece hatchPiece;
+    private bool hatchUnlocked;
+    private bool built;
+    private int signature;
+    private float cell = 1f;
+    private DrawOrder floorOrder;
+    private DrawOrder pickupOrder;
+
+    private static Sprite _square;
+
+    // ------------------------------------------------------------------ life cycle
+
+    private void OnEnable()
+    {
+        stage = GetComponent<StageDefinition>();
+        Build(true);
+#if UNITY_EDITOR
+        EditorApplication.hierarchyChanged += OnHierarchyChanged;
+#endif
+    }
+
+    private void OnDisable()
+    {
+#if UNITY_EDITOR
+        EditorApplication.hierarchyChanged -= OnHierarchyChanged;
+#endif
+        RemoveAllArt();
+    }
+
+    private void Update()
+    {
+        if (!Application.isPlaying || !built) return;
+
+        if (autoState)
+        {
+            UpdatePlates();
+            UpdateDoors();
+            UpdateHatch();
+        }
+        if (bobCores) BobCores();
+    }
+
+#if UNITY_EDITOR
+    private bool refreshQueued;
+
+    private void OnValidate()
+    {
+        QueueRefresh(true);
+    }
+
+    private void OnHierarchyChanged()
+    {
+        if (!Application.isPlaying) QueueRefresh(false);
+    }
+
+    // Never build inside OnValidate / the hierarchy event itself: Unity does not allow creating objects there. Wait one editor tick.
+    private void QueueRefresh(bool force)
+    {
+        if (force) signature = int.MinValue;
+        if (refreshQueued) return;
+        refreshQueued = true;
+        EditorApplication.delayCall += () =>
+        {
+            refreshQueued = false;
+            if (this != null && isActiveAndEnabled && !Application.isPlaying) Build(false);
+        };
+    }
+#endif
+
+    /// <summary>Throws the pictures away and makes them again (after you changed the skin, the stage or the settings).</summary>
+    [ContextMenu("Rebuild Marker Art")]
+    public void Rebuild()
+    {
+        Build(true);
+    }
+
+    // Stages that were made after the link tool was run (a duplicated stage object, a new scene) still get their art in the game.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void HookSceneLoads()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        StageDefinition[] stages = FindObjectsByType<StageDefinition>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < stages.Length; i++)
+        {
+            if (stages[i] != null && stages[i].GetComponent<StageMarkerArt>() == null) stages[i].gameObject.AddComponent<StageMarkerArt>();
+        }
+    }
+
+    // ------------------------------------------------------------------ building
+
+    private void Build(bool force)
+    {
+        if (stage == null) stage = GetComponent<StageDefinition>();
+        if (stage == null) return;
+
+        activeSkin = skin != null ? skin : Resources.Load<StageMarkerSkin>("StageMarkerSkin");
+
+        int sig = ComputeSignature();
+        if (!force && built && sig == signature) return;
+
+        RemoveAllArt();
+        signature = sig;
+        built = true;
+
+        cell = MeasureCell();
+        floorOrder = ResolveOrder(new[] { "Middleground", "Middle", "Floor" });
+        pickupOrder = ResolveOrder(new[] { "Collectable", "Collectible", "Pickup", "Middleground" });
+
+        // Exit hatch. Locked while any core marker is still active (when the hatch follows the cores).
+        if (stage.exitHatch != null)
+        {
+            hatchUnlocked = !(hatchFollowsCores && AnyCoreActive());
+            hatchPiece = MakeArt(stage.exitHatch, "Hatch", hatchUnlocked ? Sk(s => s.hatchUnlocked) : Sk(s => s.hatchLocked),
+                                 hatchUnlocked ? HatchOpenColor : DoorColor, hatchSize, floorOrder, 0);
+        }
+
+        // Doors and their plates.
+        List<Tilemap> walls = FindWallMaps();
+        if (stage.doors != null)
+        {
+            for (int d = 0; d < stage.doors.Count; d++)
+            {
+                StageDoor door = stage.doors[d];
+                if (door == null) { doorPieces.Add(null); continue; }
+
+                DoorPiece dp = new DoorPiece();
+                dp.door = door;
+                bool turn = rotateDoorsToFit && IsVerticalDoor(door, walls);
+
+                for (int b = 0; b < door.doorBlocks.Count; b++)
+                {
+                    Transform block = door.doorBlocks[b];
+                    if (block == null) continue;
+                    Piece piece = MakeArt(block, "Door", Sk(s => s.doorClosed), DoorColor, doorSize, floorOrder, 1);
+                    if (turn) piece.sr.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+                    dp.blocks.Add(piece);
+                }
+
+                for (int p = 0; p < door.plates.Count; p++)
+                {
+                    Transform plate = door.plates[p];
+                    if (plate == null) continue;
+
+                    PlatePiece existing = null;   // one plate marker can belong to several doors: draw it once
+                    for (int k = 0; k < platePieces.Count; k++)
+                    {
+                        if (platePieces[k].marker == plate) { existing = platePieces[k]; break; }
+                    }
+                    if (existing == null)
+                    {
+                        existing = new PlatePiece();
+                        Piece made = MakeArt(plate, "Plate", Sk(s => s.plate), PlateColor, plateSize, floorOrder, 0);
+                        existing.sr = made.sr;
+                        existing.marker = made.marker;
+                        existing.fraction = made.fraction;
+                        platePieces.Add(existing);
+                    }
+                    dp.plates.Add(existing);
+                }
+
+                doorPieces.Add(dp);
+            }
+        }
+
+        // Energy cores.
+        if (stage.cores != null)
+        {
+            for (int c = 0; c < stage.cores.Count; c++)
+            {
+                Transform core = stage.cores[c];
+                corePieces.Add(core == null ? null : MakeArt(core, "Core", Sk(s => s.core), StageDefinition.CoreGizmoColor, coreSize, pickupOrder, 1));
+            }
+        }
+    }
+
+    private Sprite Sk(System.Func<StageMarkerSkin, Sprite> pick)
+    {
+        return activeSkin != null ? pick(activeSkin) : null;
+    }
+
+    private Piece MakeArt(Transform marker, string kind, Sprite sprite, Color placeholder, float fraction, DrawOrder placement, int extraOrder)
+    {
+        GameObject go = new GameObject(ArtPrefix + " " + kind);
+        go.layer = placement.unityLayer;
+        if (!Application.isPlaying) go.hideFlags = HideFlags.HideAndDontSave;   // seen while editing, never saved into the scene
+
+        Transform t = go.transform;
+        t.SetParent(marker, false);
+        t.localPosition = Vector3.zero;
+        t.localRotation = Quaternion.identity;
+
+        SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+        sr.sortingLayerID = placement.layerId;
+        sr.sortingOrder = placement.order + orderOffset + extraOrder;
+
+        Piece piece = new Piece();
+        piece.sr = sr;
+        piece.marker = marker;
+        piece.fraction = fraction;
+        Apply(piece, sprite, placeholder);
+        return piece;
+    }
+
+    /// <summary>Puts a picture on a piece and sizes it to the tile. No picture = a coloured square, so the marker is never invisible.</summary>
+    private void Apply(Piece piece, Sprite sprite, Color placeholder)
+    {
+        if (piece == null || piece.sr == null) return;
+
+        bool real = sprite != null;
+        piece.sr.sprite = real ? sprite : Square();
+        piece.sr.color = real ? Color.white : placeholder;
+        Fit(piece.sr.transform, piece.sr.sprite, cell * piece.fraction);
+    }
+
+    private static void Fit(Transform t, Sprite sprite, float worldSize)
+    {
+        if (sprite == null) return;
+
+        Vector3 size = sprite.bounds.size;
+        Vector3 parent = t.parent != null ? t.parent.lossyScale : Vector3.one;
+        float w = Mathf.Max(size.x * Mathf.Abs(parent.x), 0.0001f);
+        float h = Mathf.Max(size.y * Mathf.Abs(parent.y), 0.0001f);
+        t.localScale = new Vector3(worldSize / w, worldSize / h, 1f);
+    }
+
+    private static Sprite Square()
+    {
+        if (_square != null) return _square;
+
+        Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Point;
+        tex.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white });
+        tex.Apply();
+        tex.hideFlags = HideFlags.HideAndDontSave;
+
+        _square = Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 2f);   // 2 pixels at 2 per unit = exactly 1 unit
+        _square.hideFlags = HideFlags.HideAndDontSave;
+        return _square;
+    }
+
+    private void RemoveAllArt()
+    {
+        built = false;
+        doorPieces.Clear();
+        platePieces.Clear();
+        corePieces.Clear();
+        hatchPiece = null;
+
+        if (stage == null) return;
+
+        // Sweep by name instead of trusting the lists: after a script recompile the old pictures are still there but the lists are empty.
+        Sweep(stage.exitHatch);
+        if (stage.doors != null)
+        {
+            for (int d = 0; d < stage.doors.Count; d++)
+            {
+                StageDoor door = stage.doors[d];
+                if (door == null) continue;
+                for (int b = 0; b < door.doorBlocks.Count; b++) Sweep(door.doorBlocks[b]);
+                for (int p = 0; p < door.plates.Count; p++) Sweep(door.plates[p]);
+            }
+        }
+        if (stage.cores != null)
+        {
+            for (int c = 0; c < stage.cores.Count; c++) Sweep(stage.cores[c]);
+        }
+    }
+
+    private static void Sweep(Transform marker)
+    {
+        if (marker == null) return;
+        for (int i = marker.childCount - 1; i >= 0; i--)
+        {
+            Transform child = marker.GetChild(i);
+            if (child.name.StartsWith(ArtPrefix))
+            {
+                if (Application.isPlaying) Destroy(child.gameObject);
+                else DestroyImmediate(child.gameObject);
+            }
+        }
+    }
+
+    private int ComputeSignature()
+    {
+        int h = 17;
+        h = h * 31 + Id(stage.exitHatch);
+        if (stage.doors != null)
+        {
+            h = h * 31 + stage.doors.Count;
+            for (int d = 0; d < stage.doors.Count; d++)
+            {
+                StageDoor door = stage.doors[d];
+                if (door == null) { h = h * 31; continue; }
+                for (int b = 0; b < door.doorBlocks.Count; b++) h = h * 31 + Id(door.doorBlocks[b]);
+                for (int p = 0; p < door.plates.Count; p++) h = h * 31 + Id(door.plates[p]);
+            }
+        }
+        if (stage.cores != null)
+        {
+            for (int c = 0; c < stage.cores.Count; c++) h = h * 31 + Id(stage.cores[c]);
+        }
+
+        StageMarkerSkin s = activeSkin;
+        h = h * 31 + (s != null ? s.GetHashCode() : 0);
+        if (s != null)
+        {
+            h = h * 31 + Id(s.plate) + Id(s.platePressed) * 3 + Id(s.doorClosed) * 5 + Id(s.doorOpen) * 7
+                + Id(s.hatchLocked) * 11 + Id(s.hatchUnlocked) * 13 + Id(s.core) * 17;
+        }
+        return h;
+    }
+
+    private static int Id(Object o)
+    {
+        return o != null ? o.GetHashCode() : 0;
+    }
+
+    // ------------------------------------------------------------------ measuring the room
+
+    private float MeasureCell()
+    {
+        if (tileSizeOverride > 0f) return tileSizeOverride;
+
+        Grid grid = GetComponentInParent<Grid>();
+        if (grid == null) grid = FindAnyObjectByType<Grid>();
+        if (grid != null)
+        {
+            Vector3 scale = grid.transform.lossyScale;
+            float w = grid.cellSize.x * Mathf.Abs(scale.x);
+            float h = grid.cellSize.y * Mathf.Abs(scale.y);
+            float c = Mathf.Min(w, h);
+            if (c > 0.0001f) return c;
+        }
+        return 1f;
+    }
+
+    // Copies the sorting layer, order and Unity layer of the best matching tilemap (one under this stage wins, then one on the same Grid),
+    // so the art lands in the same camera layer and the same sorting layer as the room it belongs to.
+    private DrawOrder ResolveOrder(string[] preferredNames)
+    {
+        DrawOrder result = new DrawOrder();
+        result.layerId = 0;
+        result.order = 0;
+        result.unityLayer = gameObject.layer;
+
+        Grid myGrid = GetComponentInParent<Grid>();
+        TilemapRenderer best = null;
+        int bestScore = -1;
+
+        TilemapRenderer[] all = FindObjectsByType<TilemapRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < all.Length; i++)
+        {
+            TilemapRenderer r = all[i];
+            if (r == null) continue;
+
+            int rank = -1;
+            string lower = r.gameObject.name.ToLowerInvariant();
+            for (int n = 0; n < preferredNames.Length; n++)
+            {
+                if (lower.Contains(preferredNames[n].ToLowerInvariant())) { rank = n; break; }
+            }
+            if (rank < 0) continue;
+
+            int score = (preferredNames.Length - rank) * 10;
+            if (r.transform.IsChildOf(transform)) score += 5;
+            else if (myGrid != null && r.GetComponentInParent<Grid>() == myGrid) score += 2;
+
+            if (score > bestScore) { bestScore = score; best = r; }
+        }
+
+        if (best != null)
+        {
+            result.layerId = best.sortingLayerID;
+            result.order = best.sortingOrder;
+            result.unityLayer = best.gameObject.layer;
+        }
+
+        if (!string.IsNullOrEmpty(sortingLayerName))
+        {
+            int forced = SortingLayer.NameToID(sortingLayerName);
+            if (SortingLayer.IsValid(forced)) result.layerId = forced;
+        }
+        return result;
+    }
+
+    private List<Tilemap> FindWallMaps()
+    {
+        List<Tilemap> walls = new List<Tilemap>();
+        Tilemap[] all = FindObjectsByType<Tilemap>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].gameObject.name.ToLowerInvariant().Contains("wall")) walls.Add(all[i]);
+        }
+        return walls;
+    }
+
+    private bool HasWall(List<Tilemap> walls, Vector3 world)
+    {
+        for (int i = 0; i < walls.Count; i++)
+        {
+            if (walls[i].HasTile(walls[i].WorldToCell(world))) return true;
+        }
+        return false;
+    }
+
+    // A laser gate is drawn as a beam from left to right. A door whose blocks are stacked up and down (or one block with wall above and
+    // below it) needs the beam turned a quarter turn.
+    private bool IsVerticalDoor(StageDoor door, List<Tilemap> walls)
+    {
+        List<Vector3> points = new List<Vector3>();
+        for (int i = 0; i < door.doorBlocks.Count; i++)
+        {
+            if (door.doorBlocks[i] != null) points.Add(door.doorBlocks[i].position);
+        }
+
+        if (points.Count >= 2)
+        {
+            float minX = points[0].x, maxX = points[0].x, minY = points[0].y, maxY = points[0].y;
+            for (int i = 1; i < points.Count; i++)
+            {
+                minX = Mathf.Min(minX, points[i].x); maxX = Mathf.Max(maxX, points[i].x);
+                minY = Mathf.Min(minY, points[i].y); maxY = Mathf.Max(maxY, points[i].y);
+            }
+            return (maxY - minY) > (maxX - minX) + 0.01f * cell;
+        }
+
+        if (points.Count == 1)
+        {
+            Vector3 at = points[0];
+            bool left = HasWall(walls, at + Vector3.left * cell);
+            bool right = HasWall(walls, at + Vector3.right * cell);
+            bool up = HasWall(walls, at + Vector3.up * cell);
+            bool down = HasWall(walls, at + Vector3.down * cell);
+            return up && down && !(left && right);
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ states while playing
+
+    private bool AnyCoreActive()
+    {
+        if (stage.cores == null) return false;
+        for (int i = 0; i < stage.cores.Count; i++)
+        {
+            Transform core = stage.cores[i];
+            if (core != null && core.gameObject.activeInHierarchy) return true;
+        }
+        return false;
+    }
+
+    // A crate is a moving physics body that is not a robot. Triggers (the pulse beam, pickups) and the level's own static colliders don't count.
+    private static bool HeldByCrate(Vector3 at, float radius)
+    {
+        Collider2D[] hits = Physics2D.OverlapCircleAll(at, radius);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider2D c = hits[i];
+            if (c == null || c.isTrigger) continue;
+
+            Rigidbody2D body = c.attachedRigidbody;
+            if (body == null || body.bodyType == RigidbodyType2D.Static) continue;
+            if (c.GetComponentInParent<CoopHealth>() != null) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private void UpdatePlates()
+    {
+        float radius = 0.4f * cell;   // the same size as the plate gizmo (0.4 on a one-unit tile)
+        for (int i = 0; i < platePieces.Count; i++)
+        {
+            PlatePiece plate = platePieces[i];
+            if (plate.marker == null) continue;
+            ShowPlate(plate, HeldByCrate(plate.marker.position, radius));
+        }
+    }
+
+    private void ShowPlate(PlatePiece plate, bool pressed)
+    {
+        if (plate.pressed == pressed) return;
+        plate.pressed = pressed;
+
+        Sprite picture = pressed ? Sk(s => s.platePressed) : null;
+        if (picture == null) picture = Sk(s => s.plate);
+        Apply(plate, picture, pressed ? StageUi.Teal : PlateColor);
+    }
+
+    private void UpdateDoors()
+    {
+        for (int d = 0; d < doorPieces.Count; d++)
+        {
+            DoorPiece dp = doorPieces[d];
+            if (dp == null) continue;
+
+            int counted = 0;
+            bool every = true;
+            for (int p = 0; p < dp.plates.Count; p++)
+            {
+                if (dp.plates[p].marker == null) continue;
+                counted++;
+                if (!dp.plates[p].pressed) every = false;
+            }
+            bool allPressed = counted > 0 && every;
+
+            bool open;
+            if (dp.door.latchOpen)
+            {
+                if (allPressed) dp.latched = true;
+                open = dp.latched;
+            }
+            else
+            {
+                open = allPressed;
+            }
+            ShowDoor(dp, open);
+        }
+    }
+
+    private void ShowDoor(DoorPiece dp, bool open)
+    {
+        if (dp.open == open) return;
+        dp.open = open;
+
+        Sprite picture = open ? Sk(s => s.doorOpen) : Sk(s => s.doorClosed);
+        for (int b = 0; b < dp.blocks.Count; b++) Apply(dp.blocks[b], picture, open ? DoorOpenColor : DoorColor);
+    }
+
+    private void UpdateHatch()
+    {
+        if (hatchPiece == null) return;
+        ShowHatch(!(hatchFollowsCores && AnyCoreActive()));
+    }
+
+    private void ShowHatch(bool unlocked)
+    {
+        if (hatchPiece == null || hatchUnlocked == unlocked) return;
+        hatchUnlocked = unlocked;
+        Apply(hatchPiece, unlocked ? Sk(s => s.hatchUnlocked) : Sk(s => s.hatchLocked), unlocked ? HatchOpenColor : DoorColor);
+    }
+
+    private void BobCores()
+    {
+        for (int i = 0; i < corePieces.Count; i++)
+        {
+            Piece core = corePieces[i];
+            if (core == null || core.sr == null || core.marker == null) continue;
+
+            float lift = Mathf.Sin(Time.time * 2.5f + i * 1.3f) * 0.05f * cell;
+            core.sr.transform.position = core.marker.position + new Vector3(0f, lift, 0f);
+        }
+    }
+
+    // ------------------------------------------------------------------ for your own scripts (turn Auto State off first)
+
+    /// <summary>Shows door number doorIndex (its place in Stage Definition > Doors) open or closed.</summary>
+    public void SetDoorOpen(int doorIndex, bool open)
+    {
+        if (doorIndex < 0 || doorIndex >= doorPieces.Count || doorPieces[doorIndex] == null) return;
+        ShowDoor(doorPieces[doorIndex], open);
+    }
+
+    /// <summary>Shows plate number plateIndex of door number doorIndex pressed or not.</summary>
+    public void SetPlatePressed(int doorIndex, int plateIndex, bool pressed)
+    {
+        if (doorIndex < 0 || doorIndex >= doorPieces.Count || doorPieces[doorIndex] == null) return;
+        DoorPiece dp = doorPieces[doorIndex];
+        if (plateIndex < 0 || plateIndex >= dp.plates.Count) return;
+        ShowPlate(dp.plates[plateIndex], pressed);
+    }
+
+    /// <summary>Shows the exit hatch as unlocked (open, green light) or locked (red light).</summary>
+    public void SetHatchUnlocked(bool unlocked)
+    {
+        ShowHatch(unlocked);
+    }
+
+    /// <summary>Hides core number coreIndex (its place in Stage Definition > Cores) once it is picked up, or shows it again.</summary>
+    public void SetCoreCollected(int coreIndex, bool collected)
+    {
+        if (coreIndex < 0 || coreIndex >= corePieces.Count || corePieces[coreIndex] == null) return;
+        corePieces[coreIndex].sr.gameObject.SetActive(!collected);
+    }
+
+    /// <summary>One line for the link tool's report: what was measured and where the art is drawn.</summary>
+    public string Describe()
+    {
+        string layer = SortingLayer.IsValid(floorOrder.layerId) ? SortingLayer.IDToName(floorOrder.layerId) : "Default";
+        return name + ": tile = " + cell.ToString("0.###") + " world units, " + platePieces.Count + " plates, " + doorPieces.Count + " doors, "
+             + corePieces.Count + " cores, hatch " + (hatchPiece != null ? "yes" : "NO (add one in Stage Definition)")
+             + "; drawn on sorting layer '" + layer + "' at order " + (floorOrder.order + orderOffset);
+    }
+}
+
+#if UNITY_EDITOR
+/// <summary>
+/// Tools > Stages > Link Marker Art To Palette. Finds the tiles in your project (Decor_Pad_Plus, Decor_Laser_Gate_Red / Off, ...) and the
+/// SciFi spritesheet, fills Assets/Resources/StageMarkerSkin.asset with their sprites, and puts a Stage Marker Art on every Stage Definition
+/// in the open scene. Safe to run again whenever you like: it only refills the skin and re-links the stages.
+/// </summary>
+public static class StageMarkerArtLinker
+{
+    private const string SkinFolder = "Assets/Resources";
+    private const string SkinPath = SkinFolder + "/StageMarkerSkin.asset";
+
+    [MenuItem("Tools/Stages/Link Marker Art To Palette")]
+    public static void Link()
+    {
+        StageMarkerSkin skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(SkinPath);
+        if (skin == null)
+        {
+            string[] found = AssetDatabase.FindAssets("t:StageMarkerSkin");
+            if (found.Length > 0) skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(AssetDatabase.GUIDToAssetPath(found[0]));
+        }
+        if (skin == null)
+        {
+            if (!AssetDatabase.IsValidFolder(SkinFolder)) AssetDatabase.CreateFolder("Assets", "Resources");
+            skin = ScriptableObject.CreateInstance<StageMarkerSkin>();
+            AssetDatabase.CreateAsset(skin, SkinPath);
+        }
+
+        Dictionary<string, Sprite> sheet = LoadSheet();
+        StringBuilder report = new StringBuilder("Stage Marker Art: linked to the palette.\n");
+
+        Undo.RecordObject(skin, "Link Marker Art");
+        // Plate, door and laser gate come from tiles in the "Polarity Shift Rooms" palette; the rest from the same SciFi spritesheet.
+        skin.plate         = Pick(report, "Plate",             FromTile("Decor_Pad_Plus"),         Sheet(sheet, 40));
+        skin.platePressed  = Pick(report, "Plate pressed",     null,                               Sheet(sheet, 49));
+        skin.doorClosed    = Pick(report, "Door closed",       FromTile("Decor_Laser_Gate_Red"),   Sheet(sheet, 64));
+        skin.doorOpen      = Pick(report, "Door open",         FromTile("Decor_Laser_Gate_Off"),   Sheet(sheet, 63));
+        skin.hatchLocked   = Pick(report, "Hatch locked",      null,                               Sheet(sheet, 39));
+        skin.hatchUnlocked = Pick(report, "Hatch unlocked",    null,                               Sheet(sheet, 38));
+        skin.core          = Pick(report, "Energy core",       null,                               Sheet(sheet, 58));
+        if (skin.core == null) skin.core = Pick(report, "Energy core (fallback)", FromTile("Decor_Battery_Cell"), null);
+        EditorUtility.SetDirty(skin);
+        AssetDatabase.SaveAssets();
+
+        StageDefinition[] stages = Object.FindObjectsByType<StageDefinition>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        if (stages.Length == 0)
+        {
+            report.AppendLine("No Stage Definition in the open scene. Open the Puzzle scene and run this again to link its stages.");
+        }
+        for (int i = 0; i < stages.Length; i++)
+        {
+            StageDefinition s = stages[i];
+            StageMarkerArt art = s.GetComponent<StageMarkerArt>();
+            if (art == null) art = Undo.AddComponent<StageMarkerArt>(s.gameObject);
+
+            Undo.RecordObject(art, "Link Marker Art");
+            art.skin = skin;
+            EditorUtility.SetDirty(art);
+            art.Rebuild();
+            EditorSceneManager.MarkSceneDirty(s.gameObject.scene);
+            report.AppendLine(art.Describe());
+        }
+
+        Selection.activeObject = skin;
+        EditorGUIUtility.PingObject(skin);
+        Debug.Log(report.ToString(), skin);
+    }
+
+    private static Sprite Pick(StringBuilder report, string role, Sprite fromTile, Sprite fromSheet)
+    {
+        Sprite chosen = fromTile != null ? fromTile : fromSheet;
+        if (chosen == null) report.AppendLine("  " + role + ": NOT FOUND (a coloured square is used until you drag a sprite into the skin)");
+        else report.AppendLine("  " + role + ": " + chosen.name + "  <-  " + AssetDatabase.GetAssetPath(chosen));
+        return chosen;
+    }
+
+    private static Sprite Sheet(Dictionary<string, Sprite> sheet, int index)
+    {
+        Sprite s;
+        return sheet.TryGetValue("spritesheet_" + index, out s) ? s : null;
+    }
+
+    // The sprite of a tile asset found by its file name. Animated tiles give their first frame.
+    private static Sprite FromTile(string tileName)
+    {
+        string[] guids = AssetDatabase.FindAssets(tileName + " t:TileBase");
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            if (Path.GetFileNameWithoutExtension(path) != tileName) continue;
+
+            UnityEngine.Tilemaps.TileBase tile = AssetDatabase.LoadAssetAtPath<UnityEngine.Tilemaps.TileBase>(path);
+            if (tile == null) continue;
+
+            UnityEngine.Tilemaps.Tile plain = tile as UnityEngine.Tilemaps.Tile;
+            if (plain != null && plain.sprite != null) return plain.sprite;
+
+            SerializedObject so = new SerializedObject(tile);
+            SerializedProperty frames = so.FindProperty("m_AnimatedSprites");
+            if (frames != null && frames.isArray)
+            {
+                for (int f = 0; f < frames.arraySize; f++)
+                {
+                    Sprite frame = frames.GetArrayElementAtIndex(f).objectReferenceValue as Sprite;
+                    if (frame != null) return frame;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Every sprite of the SciFi spritesheet by name (spritesheet_0 ... spritesheet_82).
+    private static Dictionary<string, Sprite> LoadSheet()
+    {
+        Dictionary<string, Sprite> map = new Dictionary<string, Sprite>();
+
+        string best = null;
+        string[] guids = AssetDatabase.FindAssets("spritesheet t:Texture2D");
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            if (Path.GetFileNameWithoutExtension(path) != "spritesheet") continue;
+            if (best == null || path.IndexOf("SciFi", System.StringComparison.OrdinalIgnoreCase) >= 0) best = path;
+        }
+        if (best == null) return map;
+
+        Object[] all = AssetDatabase.LoadAllAssetsAtPath(best);
+        for (int i = 0; i < all.Length; i++)
+        {
+            Sprite s = all[i] as Sprite;
+            if (s != null) map[s.name] = s;
+        }
+        return map;
+    }
+}
+#endif
