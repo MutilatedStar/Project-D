@@ -2,30 +2,30 @@ using UnityEngine;
 using Ilumisoft.HealthSystem;
 
 /// <summary>
-/// A colour glow on ONE player, so you can tell at a glance who is Player 1 and who is Player 2. It is FloorDoor's tint (colour,
-/// strength and fade speed) applied to the character instead of a door, with the same colours (blue = Player 1, orange = Player 2),
-/// so a player matches the door they have to stand on.
+/// A colour glow BEHIND one player, so you can tell at a glance who is Player 1 and who is Player 2. It uses the FloorDoor colours
+/// (blue = Player 1, orange = Player 2), so a player matches the door they have to stand on.
 ///
-/// Two layers, each with its own level:
-///   Tint   washes the character's own picture with the player's colour (Tint Strength).
-///   Halo   a coloured outline that glows behind the character and breathes a little (Halo Strength).
+/// The glow is a coloured halo around the character that breathes a little. It is always drawn one step behind the character,
+/// and nothing is washed over the character's own picture.
 ///
 /// SET UP: put it on the player prefab(s): Player 1 and Player 2, or the one shared prefab. Nothing else to wire up. The player number is
 /// read from CoopHealth every frame, so it follows the hub's slot even when one prefab is shared or a player respawns.
 /// Leave Sprite empty to use the same picture PlayerEffects uses (the player's own SpriteRenderer, else the first one under it).
 ///
-/// With a single player in the game the glow stays off (tick Show In Single Player to change that). It fades in and out like the doors do.
+/// With a single player in the game the glow stays off (tick Show In Single Player to change that). It fades in and out.
 ///
 /// PLAYERDAMAGEEFFECTS: that script (low-health sparks, smoke, dimming, going black) sits next to this one and talks to it through two
-/// properties: Darkness (0 = normal, 1 = pitch black, applied on top of the tint so the whole character darkens) and GlowSuppressed
-/// (switches the glow off, which PlayerDamageEffects does when the player reaches 0 health). Nothing else needs wiring.
+/// properties: Darkness (0 = normal, 1 = pitch black, so the whole character darkens) and GlowSuppressed (switches the glow off,
+/// which PlayerDamageEffects does when the player reaches 0 health). Nothing else needs wiring.
 ///
-/// OTHER SCRIPTS THAT RECOLOUR THE SPRITE (PlayerEffects' gold invincibility pulse, a hit flash...): this runs last, in LateUpdate. If
-/// something else has changed the sprite's colour since this wrote it, that new colour becomes the base and the tint goes on top of it.
-/// PlayerEffects asks BaseColor for the sprite's clean colour, so its pulse never picks up the tint (see the small change in PlayerEffects).
+/// DRAW ORDER: this runs after the other scripts' LateUpdate, so if the jump (or anything else) changes the character's sorting
+/// layer or order, the halo reads the final value and goes behind it.
+///
+/// OTHER SCRIPTS THAT RECOLOUR THE SPRITE (PlayerEffects' gold invincibility pulse, a hit flash...): this only touches the sprite's
+/// colour to darken it. PlayerEffects asks BaseColor for the sprite's clean colour, so its pulse never picks up the darkening.
 /// </summary>
 [DisallowMultipleComponent]
-[DefaultExecutionOrder(100)]
+[DefaultExecutionOrder(32000)]   // after anything that changes the character's draw order
 public class PlayerGlow : MonoBehaviour
 {
     private const int MaxPlayers = 2;
@@ -38,15 +38,13 @@ public class PlayerGlow : MonoBehaviour
     [SerializeField] private Color player1Color = new Color(0.25f, 0.55f, 1f, 1f);     // blue
     [SerializeField] private Color player2Color = new Color(1f, 0.6f, 0.15f, 1f);      // orange
 
-    [Header("Tint (colours the character's own picture)")]
-    [Tooltip("The picture to tint. Leave EMPTY to use the same one PlayerEffects uses.")]
+    [Header("Character")]
+    [Tooltip("The character picture the halo sits behind. Leave EMPTY to use the same one PlayerEffects uses.")]
     [SerializeField] private SpriteRenderer sprite;
-    [Tooltip("How strongly the colour covers the character's picture. 1 = fully the player's colour, 0 = no tint (halo only).")]
-    [SerializeField, Range(0f, 1f)] private float tintStrength = 0.35f;
-    [Tooltip("How fast the colour fades in and out. Higher = quicker.")]
+    [Tooltip("How fast the glow takes on the player's colour and fades in and out. Higher = quicker.")]
     [SerializeField, Min(0.1f)] private float colourSpeed = 10f;
 
-    [Header("Halo (a coloured outline glowing behind the character)")]
+    [Header("Glow (a coloured halo behind the character)")]
     [SerializeField] private bool halo = true;
     [Tooltip("How bright the halo is at its brightest. 0 = invisible, 1 = solid colour.")]
     [SerializeField, Range(0f, 1f)] private float haloStrength = 0.6f;
@@ -62,23 +60,23 @@ public class PlayerGlow : MonoBehaviour
     private SpriteRenderer haloSprite;
     private Transform haloTransform;
 
-    private Color baseColor = Color.white;                // the picture's own colour, without our tint (valid while hasWritten)
+    private Color baseColor = Color.white;                // the picture's own colour, without our darkening (valid while hasWritten)
     private Color lastWritten = Color.white;              // what we last put on the sprite, to notice anyone else changing it
     private bool hasWritten;
-    private Color overlay = new Color(1f, 1f, 1f, 0f);    // rgb = the hue shown, a = how much of it covers the picture
+    private Color glowHue = Color.white;                  // the halo's colour
     private float haloAlpha;
 
     /// <summary>
-    /// Set by PlayerDamageEffects. 0 = the character looks normal, 1 = pitch black. Applied on top of the tint (and the halo dims with it),
-    /// so the whole character darkens together. Leave it at 0 if you are not using PlayerDamageEffects.
+    /// Set by PlayerDamageEffects. 0 = the character looks normal, 1 = pitch black (and the halo dims with it),
+    /// so the whole character darkens. Leave it at 0 if you are not using PlayerDamageEffects.
     /// </summary>
     public float Darkness { get; set; }
 
-    /// <summary>Set by PlayerDamageEffects. True: the glow (tint and halo) fades out, whatever else is going on.</summary>
+    /// <summary>Set by PlayerDamageEffects. True: the glow fades out, whatever else is going on.</summary>
     public bool GlowSuppressed { get; set; }
 
     /// <summary>
-    /// The sprite's colour as everybody else left it: WITHOUT this glow's tint. Safe to read at any time (PlayerEffects uses it
+    /// The sprite's colour as everybody else left it: WITHOUT this script's darkening. Safe to read at any time (PlayerEffects uses it
     /// as the colour to pulse from and to go back to).
     /// </summary>
     public Color BaseColor
@@ -107,7 +105,7 @@ public class PlayerGlow : MonoBehaviour
         if (sprite == null) sprite = GetComponentInChildren<SpriteRenderer>();
         if (sprite == null)
         {
-            Debug.LogWarning("PlayerGlow on '" + name + "': it found no SpriteRenderer to tint. Drag the player's sprite into Sprite. " +
+            Debug.LogWarning("PlayerGlow on '" + name + "': it found no SpriteRenderer to glow behind. Drag the player's sprite into Sprite. " +
                              "This glow is switched off until you do.", this);
             enabled = false;
         }
@@ -118,7 +116,7 @@ public class PlayerGlow : MonoBehaviour
         // Switched off (Player 2 removed, or the whole player turned off): give the picture its own colour back and leave nothing behind.
         if (sprite != null && hasWritten && Same(sprite.color, lastWritten)) sprite.color = baseColor;
         hasWritten = false;
-        overlay = new Color(1f, 1f, 1f, 0f);
+        glowHue = Color.white;
         haloAlpha = 0f;
         if (haloSprite != null) haloSprite.enabled = false;
     }
@@ -132,29 +130,20 @@ public class PlayerGlow : MonoBehaviour
 
     private void LateUpdate()
     {
-        Color own = BaseColor;   // the picture's colour as everybody else left it, without our tint
+        Color own = BaseColor;   // the picture's colour as everybody else left it, without our darkening
 
         int number = CurrentPlayerNumber();
         bool on = number >= 1 && number <= MaxPlayers && (showInSinglePlayer || PlayerInputSource.TwoPlayers) && !GlowSuppressed;
 
-        // Not glowing: fade the tint out, keeping the last hue while it goes (the same as FloorDoor).
-        Color desired = overlay;
-        desired.a = 0f;
-        if (on)
-        {
-            Color c = ColourOf(number);
-            desired = new Color(c.r, c.g, c.b, tintStrength);
-        }
-
+        // Not glowing: keep the last hue while the halo fades out.
         float k = 1f - Mathf.Exp(-colourSpeed * Time.deltaTime);
-        overlay = Color.Lerp(overlay, desired, k);
+        if (on) glowHue = Color.Lerp(glowHue, ColourOf(number), k);
 
         float dark = Mathf.Clamp01(Darkness);
 
-        if (overlay.a > 0.002f || dark > 0.002f)
+        if (dark > 0.002f)
         {
-            Color mix = Color.Lerp(own, overlay, overlay.a);
-            mix = Color.Lerp(mix, Color.black, dark);   // low power / out of power: darkens the picture, tint and all
+            Color mix = Color.Lerp(own, Color.black, dark);   // low power / out of power: darkens the picture
             mix.a = own.a;   // never change the picture's own transparency
             sprite.color = mix;
 
@@ -164,7 +153,7 @@ public class PlayerGlow : MonoBehaviour
         }
         else if (hasWritten)
         {
-            // Faded all the way out: hand the picture back untouched, and stop keeping watch over its colour.
+            // No longer dark: hand the picture back untouched, and stop keeping watch over its colour.
             sprite.color = own;
             hasWritten = false;
         }
@@ -182,7 +171,7 @@ public class PlayerGlow : MonoBehaviour
 
     // ------------------------------------------------------------ halo
 
-    // A copy of the character's picture, a little bigger, tinted and drawn just behind it: the part that sticks out is the glow.
+    // A copy of the character's picture, a little bigger, coloured and drawn just behind it: the part that sticks out is the glow.
     private void UpdateHalo(bool on, float k, float spriteAlpha, float dark)
     {
         float target = (halo && on) ? haloStrength : 0f;
@@ -215,7 +204,7 @@ public class PlayerGlow : MonoBehaviour
         // Breathes between full strength and (1 - Halo Pulse) of it; follows the picture's own transparency (fades, blinks),
         // and dies down with the character when the power is running out.
         float breathe = 1f - haloPulse * 0.5f * (1f + Mathf.Sin(Time.time * haloPulseSpeed));
-        Color hue = overlay;
+        Color hue = glowHue;
         hue.a = Mathf.Clamp01(haloAlpha * breathe * spriteAlpha * (1f - dark));
         haloSprite.color = hue;
         haloSprite.enabled = true;

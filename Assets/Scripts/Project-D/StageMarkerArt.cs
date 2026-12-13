@@ -3,6 +3,8 @@
 // Tile_Palette, so they can be seen and used in the Scene view and in the game.
 // Source: written with Claude (Anthropic) for Project D. Art: the SciFi_Tileset_Pixel spritesheet through the "Polarity Shift Rooms"
 // palette (Decor_Pad_Plus, Decor_Laser_Gate_Red, Decor_Laser_Gate_Off) - give it a CREDITS.md entry like the rest of the art.
+// This file only DRAWS the markers. Picking up cores, pressing plates, opening doors and the exit hatch are in StageMarkerPlay.cs, and the
+// picture asset class is in StageMarkerSkin.cs (Unity needs each of those in a file with the same name as the class).
 
 using System.Collections.Generic;
 using UnityEngine;
@@ -15,35 +17,6 @@ using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 #endif
-
-/// <summary>
-/// The pictures used for the markers. One shared asset (Assets/Resources/StageMarkerSkin.asset), filled in for you by
-/// Tools > Stages > Link Marker Art To Palette. Change any slot here and EVERY stage changes with it.
-/// </summary>
-[CreateAssetMenu(fileName = "StageMarkerSkin", menuName = "Stages/Stage Marker Skin")]
-public class StageMarkerSkin : ScriptableObject
-{
-    [Header("Pressure plate")]
-    [Tooltip("The plate with nothing on it.")]
-    public Sprite plate;
-    [Tooltip("The plate while a crate is on it.")]
-    public Sprite platePressed;
-
-    [Header("Barrier door (one picture per door block)")]
-    [Tooltip("The door while it blocks the way.")]
-    public Sprite doorClosed;
-    [Tooltip("The door once the plates have opened it.")]
-    public Sprite doorOpen;
-
-    [Header("Exit hatch")]
-    [Tooltip("The hatch while cores are still missing.")]
-    public Sprite hatchLocked;
-    [Tooltip("The hatch once it can be used.")]
-    public Sprite hatchUnlocked;
-
-    [Header("Energy core")]
-    public Sprite core;
-}
 
 /// <summary>
 /// Put on the same object as a Stage Definition (the link tool and the game both add it for you). It draws a picture on every marker of
@@ -146,6 +119,8 @@ public class StageMarkerArt : MonoBehaviour
     private DrawOrder pickupOrder;
 
     private static Sprite _square;
+    private static bool warnedNoSkin;
+    private StageMarkerPlay play;
 
     // ------------------------------------------------------------------ life cycle
 
@@ -166,11 +141,18 @@ public class StageMarkerArt : MonoBehaviour
         RemoveAllArt();
     }
 
+    // When Stage Marker Play is on the stage it decides everything and pushes the states in, so the guessing below is switched off.
+    private bool PlayDrivesStates()
+    {
+        if (play == null) play = GetComponent<StageMarkerPlay>();
+        return play != null && play.isActiveAndEnabled;
+    }
+
     private void Update()
     {
         if (!Application.isPlaying || !built) return;
 
-        if (autoState)
+        if (autoState && !PlayDrivesStates())
         {
             UpdatePlates();
             UpdateDoors();
@@ -226,7 +208,14 @@ public class StageMarkerArt : MonoBehaviour
         StageDefinition[] stages = FindObjectsByType<StageDefinition>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         for (int i = 0; i < stages.Length; i++)
         {
-            if (stages[i] != null && stages[i].GetComponent<StageMarkerArt>() == null) stages[i].gameObject.AddComponent<StageMarkerArt>();
+            if (stages[i] == null) continue;
+            if (stages[i].GetComponent<StageMarkerArt>() == null) stages[i].gameObject.AddComponent<StageMarkerArt>();
+
+            // A puzzle stage with no Polarity Room has nothing that makes its cores, plates, doors and hatch work: Stage Marker Play does.
+            if (stages[i].mode == StageMode.Puzzle && stages[i].GetComponent("PolarityRoom") == null && stages[i].GetComponent<StageMarkerPlay>() == null)
+            {
+                stages[i].gameObject.AddComponent<StageMarkerPlay>();
+            }
         }
     }
 
@@ -238,6 +227,12 @@ public class StageMarkerArt : MonoBehaviour
         if (stage == null) return;
 
         activeSkin = skin != null ? skin : Resources.Load<StageMarkerSkin>("StageMarkerSkin");
+        if (activeSkin == null && !warnedNoSkin)
+        {
+            warnedNoSkin = true;
+            Debug.LogWarning("Stage Marker Art: no Stage Marker Skin was found, so the markers are coloured squares. "
+                           + "Run Tools > Stages > Link Marker Art To Palette (it also repairs a skin asset from an older version).", this);
+        }
 
         int sig = ComputeSignature();
         if (!force && built && sig == signature) return;
@@ -461,11 +456,26 @@ public class StageMarkerArt : MonoBehaviour
 
     // ------------------------------------------------------------------ measuring the room
 
+    /// <summary>World size of the picture slot a marker sits in. Shared with Stage Marker Play so art and interaction agree.</summary>
+    public float TileSize { get { return cell; } }
+
     private float MeasureCell()
     {
-        if (tileSizeOverride > 0f) return tileSizeOverride;
+        return MeasureTile(this, tileSizeOverride);
+    }
 
-        Grid grid = GetComponentInParent<Grid>();
+    /// <summary>
+    /// How big one tile is in the world. Measured from the Grid of the room's own tilemaps first (the same grid the markers snap to and the
+    /// wall check reads), then any Grid above the stage, then any Grid in the scene. overrideSize above 0 wins over all of that.
+    /// </summary>
+    public static float MeasureTile(Component from, float overrideSize)
+    {
+        if (overrideSize > 0f) return overrideSize;
+
+        Grid grid = null;
+        Tilemap[] maps = from.GetComponentsInChildren<Tilemap>(true);
+        if (maps.Length > 0) grid = maps[0].layoutGrid;
+        if (grid == null) grid = from.GetComponentInParent<Grid>();
         if (grid == null) grid = FindAnyObjectByType<Grid>();
         if (grid != null)
         {
@@ -594,7 +604,7 @@ public class StageMarkerArt : MonoBehaviour
     }
 
     // A crate is a moving physics body that is not a robot. Triggers (the pulse beam, pickups) and the level's own static colliders don't count.
-    private static bool HeldByCrate(Vector3 at, float radius)
+    public static bool HeldByCrate(Vector3 at, float radius)
     {
         Collider2D[] hits = Physics2D.OverlapCircleAll(at, radius);
         for (int i = 0; i < hits.Length; i++)
@@ -739,9 +749,10 @@ public class StageMarkerArt : MonoBehaviour
 
 #if UNITY_EDITOR
 /// <summary>
-/// Tools > Stages > Link Marker Art To Palette. Finds the tiles in your project (Decor_Pad_Plus, Decor_Laser_Gate_Red / Off, ...) and the
-/// SciFi spritesheet, fills Assets/Resources/StageMarkerSkin.asset with their sprites, and puts a Stage Marker Art on every Stage Definition
-/// in the open scene. Safe to run again whenever you like: it only refills the skin and re-links the stages.
+/// Tools > Stages > Link Marker Art To Palette. Finds the tiles in your project (Decor_Pad_Plus, Decor_Laser_Gate_Red / Off) and the SciFi
+/// spritesheet they come from, fills Assets/Resources/StageMarkerSkin.asset with those sprites, and puts a Stage Marker Art (the pictures)
+/// and a Stage Marker Play (the cores, plates, doors and hatch working) on every Stage Definition in the open scene.
+/// Safe to run again whenever you like: it only refills the skin and re-links the stages.
 /// </summary>
 public static class StageMarkerArtLinker
 {
@@ -751,32 +762,29 @@ public static class StageMarkerArtLinker
     [MenuItem("Tools/Stages/Link Marker Art To Palette")]
     public static void Link()
     {
-        StageMarkerSkin skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(SkinPath);
-        if (skin == null)
-        {
-            string[] found = AssetDatabase.FindAssets("t:StageMarkerSkin");
-            if (found.Length > 0) skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(AssetDatabase.GUIDToAssetPath(found[0]));
-        }
-        if (skin == null)
-        {
-            if (!AssetDatabase.IsValidFolder(SkinFolder)) AssetDatabase.CreateFolder("Assets", "Resources");
-            skin = ScriptableObject.CreateInstance<StageMarkerSkin>();
-            AssetDatabase.CreateAsset(skin, SkinPath);
-        }
+        StageMarkerSkin skin = GetOrCreateSkin();
 
-        Dictionary<string, Sprite> sheet = LoadSheet();
+        Sprite pad = FromTile("Decor_Pad_Plus");
+        Sprite gateRed = FromTile("Decor_Laser_Gate_Red");
+        Sprite gateOff = FromTile("Decor_Laser_Gate_Off");
+        List<Sprite> sheet = LoadSheet(pad != null ? pad : (gateRed != null ? gateRed : gateOff));
+
         StringBuilder report = new StringBuilder("Stage Marker Art: linked to the palette.\n");
+        int missing = 0;
 
         Undo.RecordObject(skin, "Link Marker Art");
-        // Plate, door and laser gate come from tiles in the "Polarity Shift Rooms" palette; the rest from the same SciFi spritesheet.
-        skin.plate         = Pick(report, "Plate",             FromTile("Decor_Pad_Plus"),         Sheet(sheet, 40));
-        skin.platePressed  = Pick(report, "Plate pressed",     null,                               Sheet(sheet, 49));
-        skin.doorClosed    = Pick(report, "Door closed",       FromTile("Decor_Laser_Gate_Red"),   Sheet(sheet, 64));
-        skin.doorOpen      = Pick(report, "Door open",         FromTile("Decor_Laser_Gate_Off"),   Sheet(sheet, 63));
-        skin.hatchLocked   = Pick(report, "Hatch locked",      null,                               Sheet(sheet, 39));
-        skin.hatchUnlocked = Pick(report, "Hatch unlocked",    null,                               Sheet(sheet, 38));
-        skin.core          = Pick(report, "Energy core",       null,                               Sheet(sheet, 58));
-        if (skin.core == null) skin.core = Pick(report, "Energy core (fallback)", FromTile("Decor_Battery_Cell"), null);
+        skin.plate         = Pick(report, ref missing, "Plate",          pad,      Sheet(sheet, 40, 0, 64));
+        skin.platePressed  = Pick(report, ref missing, "Plate pressed",  null,     Sheet(sheet, 49, 144, 64));
+        skin.doorClosed    = Pick(report, ref missing, "Door closed",    gateRed,  Sheet(sheet, 64, 64, 32));
+        skin.doorOpen      = Pick(report, ref missing, "Door open",      gateOff,  Sheet(sheet, 63, 48, 32));
+        skin.hatchLocked   = Pick(report, ref missing, "Hatch locked",   null,     Sheet(sheet, 39, 144, 80));
+        skin.hatchUnlocked = Pick(report, ref missing, "Hatch unlocked", null,     Sheet(sheet, 38, 128, 80));
+        skin.core          = Pick(report, ref missing, "Energy core",    null,     Sheet(sheet, 58, 128, 48));
+        if (skin.core == null)
+        {
+            missing--;   // the line above counted it; the battery may still rescue it
+            skin.core = Pick(report, ref missing, "Energy core (battery tile)", FromTile("Decor_Battery_Cell"), null);
+        }
         EditorUtility.SetDirty(skin);
         AssetDatabase.SaveAssets();
 
@@ -788,34 +796,84 @@ public static class StageMarkerArtLinker
         for (int i = 0; i < stages.Length; i++)
         {
             StageDefinition s = stages[i];
+
             StageMarkerArt art = s.GetComponent<StageMarkerArt>();
             if (art == null) art = Undo.AddComponent<StageMarkerArt>(s.gameObject);
-
             Undo.RecordObject(art, "Link Marker Art");
             art.skin = skin;
             EditorUtility.SetDirty(art);
+
+            if (s.mode == StageMode.Puzzle && s.GetComponent<StageMarkerPlay>() == null) Undo.AddComponent<StageMarkerPlay>(s.gameObject);
+
             art.Rebuild();
             EditorSceneManager.MarkSceneDirty(s.gameObject.scene);
             report.AppendLine(art.Describe());
+            if (s.GetComponent("PolarityRoom") != null)
+            {
+                report.AppendLine("   (" + s.name + " also has a Polarity Room. If it already makes the cores, plates and doors work, untick Stage Marker Play on this stage.)");
+            }
         }
 
         Selection.activeObject = skin;
         EditorGUIUtility.PingObject(skin);
         Debug.Log(report.ToString(), skin);
+
+        if (missing > 0)
+        {
+            EditorUtility.DisplayDialog("Stage Marker Art", missing + " sprite(s) were not found, so those markers stay coloured squares.\n\n"
+                                      + "See the Console for which ones, or drag sprites into the Stage Marker Skin by hand.", "OK");
+        }
     }
 
-    private static Sprite Pick(StringBuilder report, string role, Sprite fromTile, Sprite fromSheet)
+    private static StageMarkerSkin GetOrCreateSkin()
+    {
+        StageMarkerSkin skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(SkinPath);
+        if (skin != null) return skin;
+
+        string[] found = AssetDatabase.FindAssets("t:StageMarkerSkin");
+        if (found.Length > 0)
+        {
+            skin = AssetDatabase.LoadAssetAtPath<StageMarkerSkin>(AssetDatabase.GUIDToAssetPath(found[0]));
+            if (skin != null) return skin;
+        }
+
+        // A file left over from the first version loads as "missing script" (its class was in the wrong file). Throw it away and start fresh.
+        if (!string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(SkinPath))) AssetDatabase.DeleteAsset(SkinPath);
+        if (!AssetDatabase.IsValidFolder(SkinFolder)) AssetDatabase.CreateFolder("Assets", "Resources");
+
+        skin = ScriptableObject.CreateInstance<StageMarkerSkin>();
+        AssetDatabase.CreateAsset(skin, SkinPath);
+        return skin;
+    }
+
+    private static Sprite Pick(StringBuilder report, ref int missing, string role, Sprite fromTile, Sprite fromSheet)
     {
         Sprite chosen = fromTile != null ? fromTile : fromSheet;
-        if (chosen == null) report.AppendLine("  " + role + ": NOT FOUND (a coloured square is used until you drag a sprite into the skin)");
-        else report.AppendLine("  " + role + ": " + chosen.name + "  <-  " + AssetDatabase.GetAssetPath(chosen));
+        if (chosen == null)
+        {
+            missing++;
+            report.AppendLine("  " + role + ": NOT FOUND (a coloured square is used until you drag a sprite into the skin)");
+        }
+        else
+        {
+            report.AppendLine("  " + role + ": " + chosen.name + "  <-  " + AssetDatabase.GetAssetPath(chosen));
+        }
         return chosen;
     }
 
-    private static Sprite Sheet(Dictionary<string, Sprite> sheet, int index)
+    // By name first (spritesheet_40), then by where the sprite sits on the sheet, so a re-sliced sheet with other names still works.
+    private static Sprite Sheet(List<Sprite> sheet, int index, float x, float y)
     {
-        Sprite s;
-        return sheet.TryGetValue("spritesheet_" + index, out s) ? s : null;
+        string wanted = "spritesheet_" + index;
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            if (sheet[i].name == wanted) return sheet[i];
+        }
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            if (Mathf.Approximately(sheet[i].rect.x, x) && Mathf.Approximately(sheet[i].rect.y, y)) return sheet[i];
+        }
+        return null;
     }
 
     // The sprite of a tile asset found by its file name. Animated tiles give their first frame.
@@ -827,10 +885,10 @@ public static class StageMarkerArtLinker
             string path = AssetDatabase.GUIDToAssetPath(guids[i]);
             if (Path.GetFileNameWithoutExtension(path) != tileName) continue;
 
-            UnityEngine.Tilemaps.TileBase tile = AssetDatabase.LoadAssetAtPath<UnityEngine.Tilemaps.TileBase>(path);
+            TileBase tile = AssetDatabase.LoadAssetAtPath<TileBase>(path);
             if (tile == null) continue;
 
-            UnityEngine.Tilemaps.Tile plain = tile as UnityEngine.Tilemaps.Tile;
+            Tile plain = tile as Tile;
             if (plain != null && plain.sprite != null) return plain.sprite;
 
             SerializedObject so = new SerializedObject(tile);
@@ -847,28 +905,32 @@ public static class StageMarkerArtLinker
         return null;
     }
 
-    // Every sprite of the SciFi spritesheet by name (spritesheet_0 ... spritesheet_82).
-    private static Dictionary<string, Sprite> LoadSheet()
+    // Every sprite of the SciFi spritesheet. The sheet is found through the palette tiles first (they point at it), then by file name.
+    private static List<Sprite> LoadSheet(Sprite hint)
     {
-        Dictionary<string, Sprite> map = new Dictionary<string, Sprite>();
+        string path = hint != null ? AssetDatabase.GetAssetPath(hint) : null;
 
-        string best = null;
-        string[] guids = AssetDatabase.FindAssets("spritesheet t:Texture2D");
-        for (int i = 0; i < guids.Length; i++)
+        if (string.IsNullOrEmpty(path))
         {
-            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-            if (Path.GetFileNameWithoutExtension(path) != "spritesheet") continue;
-            if (best == null || path.IndexOf("SciFi", System.StringComparison.OrdinalIgnoreCase) >= 0) best = path;
+            string[] guids = AssetDatabase.FindAssets("spritesheet t:Texture2D");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string candidate = AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (Path.GetFileNameWithoutExtension(candidate) != "spritesheet") continue;
+                if (path == null || candidate.IndexOf("SciFi", System.StringComparison.OrdinalIgnoreCase) >= 0) path = candidate;
+            }
         }
-        if (best == null) return map;
 
-        Object[] all = AssetDatabase.LoadAllAssetsAtPath(best);
+        List<Sprite> sprites = new List<Sprite>();
+        if (string.IsNullOrEmpty(path)) return sprites;
+
+        Object[] all = AssetDatabase.LoadAllAssetsAtPath(path);
         for (int i = 0; i < all.Length; i++)
         {
             Sprite s = all[i] as Sprite;
-            if (s != null) map[s.name] = s;
+            if (s != null) sprites.Add(s);
         }
-        return map;
+        return sprites;
     }
 }
 #endif

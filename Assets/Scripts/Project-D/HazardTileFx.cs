@@ -195,11 +195,22 @@ public class HazardTileFx : MonoBehaviour
     [Tooltip("When a piece starts to fade, as a fraction of its hop. 0.5 = solid for the first half, then fading out.")]
     [SerializeField, Range(0f, 1f)] private float fadeStartsAt = 0.5f;
 
-    [Header("Particles: ambient (by themselves, slow)")]
-    [Tooltip("Seconds between two hops (random between the two) for each kind of tile at Medium. Low waits twice as long, High half as long.")]
-    [SerializeField] private Vector2 ambientSecondsBetween = new Vector2(1.2f, 3.5f);
-    [Tooltip("How long an ambient hop lasts, in seconds. Long = slow and floaty.")]
-    [SerializeField] private Vector2 ambientHopSeconds = new Vector2(1f, 1.8f);
+    [Header("Splashes (by themselves, every few seconds)")]
+    [Tooltip("Seconds between two splashes of one kind on screen. Ambient Level High halves it, Low doubles it.")]
+    [SerializeField] private Vector2 splashEverySeconds = new Vector2(1.5f, 3f);
+    [SerializeField] private Vector2Int splashDroplets = new Vector2Int(8, 12);
+    [SerializeField] private Vector2 splashDropletPixels = new Vector2(3f, 5f);
+    [SerializeField] private Vector2 splashReachPixels = new Vector2(8f, 22f);
+    [SerializeField] private Vector2 splashHeightPixels = new Vector2(10f, 26f);
+    [SerializeField] private Vector2 splashSeconds = new Vector2(0.5f, 0.9f);
+    [Tooltip("How far the droplets are lifted from the tile's colour towards the Glow Highlight colour, so they stand out.")]
+    [SerializeField, Range(0f, 1f)] private float splashBrighten = 0.65f;
+
+    [Header("Glow: fade in and out")]
+    [Tooltip("The glow fades right in and right out again. While ticked, Glow Always, Glow Pulse and Glow Pulse Seconds are ignored.")]
+    [SerializeField] private bool glowFades = true;
+    [SerializeField, Min(0.4f)] private float glowFadeCycleSeconds = 2f;
+    [SerializeField, Range(0f, 1f)] private float glowFadeLowest = 0.05f;
 
     [Header("Particles: steps and splash")]
     [Tooltip("How many pieces pop out on every step, at Medium (random between the two).")]
@@ -648,9 +659,10 @@ public class HazardTileFx : MonoBehaviour
 
         if (!particlesEnabled && activeHops > 0) ClearHops();
 
-        TrackPlayers(dt);
+        // Splashes first: a problem while reading the players must not stop them.
         if (particlesEnabled) TickAmbient(dt);
         UpdateHops(dt);
+        TrackPlayers(dt);
     }
 
     // True while the world should hold still. PauseManager.IsFrozen is only true for an OFFLINE pause: online, the world runs on
@@ -1831,6 +1843,15 @@ public class HazardTileFx : MonoBehaviour
             float mainWave = steady ? 1f : 0.5f + 0.5f * Mathf.Sin(clock * speed * 1.3f + pool.phase * 2f);
             float highlightWave = steady ? 0.5f : 0.5f + 0.5f * Mathf.Sin(clock * speed + pool.phase * 2f + 2.4f);
 
+            // "Glow Fades": one clean fade in and out. Both layers follow it, so nothing fills in while the other dims.
+            if (glowFades)
+            {
+                float fade = 0.5f - 0.5f * Mathf.Cos(clock * 6.2832f / Mathf.Max(0.4f, glowFadeCycleSeconds) + pool.phase);
+                strength = look.glowOpacity * glowOpacityAll * Mathf.Lerp(glowFadeLowest, 1f, fade);
+                mainWave = 1f;
+                highlightWave = fade;
+            }
+
             for (int g = 0; g < pool.glow.Count; g++)
             {
                 GlowLayer layer = pool.glow[g];
@@ -2166,17 +2187,39 @@ public class HazardTileFx : MonoBehaviour
                 continue;
             }
 
-            ambientTimer[kind] = RollFloat(ambientSecondsBetween) / level;
+            ambientTimer[kind] = RollFloat(splashEverySeconds) / level;
 
-            Pool pool;
-            Vector3Int cell;
-            if (!PickVisibleCell(kind, out pool, out cell)) continue;
-
-            Vector2 start;
-            Color colour;
-            SampleTile(pool, cell, out start, out colour);
-            SpawnHop(start, colour, RollFloat(ambientHopSeconds));
+            // A few tries, so a tile that lies under a wall doesn't swallow the splash.
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                Pool pool;
+                Vector3Int cell;
+                if (!PickVisibleCell(kind, out pool, out cell)) break;
+                if (AmbientSplash(pool, cell)) break;
+            }
         }
+    }
+
+    // A burst of droplets thrown up and out of one spot on the lava / water.
+    private bool AmbientSplash(Pool pool, Vector3Int cell)
+    {
+        Look look = pool.kind == Lava ? lava : water;
+
+        Vector2 origin;
+        Color tileColour;
+        SampleTile(pool, cell, out origin, out tileColour);
+        if (IsWallAt(origin)) return false;
+
+        Color bright = Color.Lerp(tileColour, look.glowHighlight, splashBrighten);
+        bright.a = 1f;
+
+        int count = RollInt(splashDroplets);
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 start = origin + new Vector2(Random.Range(-0.08f, 0.08f), Random.Range(-0.05f, 0.05f));
+            SpawnHop(start, bright, RollFloat(splashSeconds), splashReachPixels, splashHeightPixels, splashDropletPixels);
+        }
+        return true;
     }
 
     // ------------------------------------------------------------ the pieces
@@ -2228,6 +2271,7 @@ public class HazardTileFx : MonoBehaviour
 
             SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sq;
+            if (plainMaterial != null) sr.sharedMaterial = plainMaterial;   // the same unlit material as the glow
             sr.sortingLayerID = pieceLayerId;
             sr.sortingOrder = pieceOrder;
             sr.enabled = false;
@@ -2237,6 +2281,11 @@ public class HazardTileFx : MonoBehaviour
     }
 
     private void SpawnHop(Vector2 start, Color colour, float seconds)
+    {
+        SpawnHop(start, colour, seconds, hopDistancePixels, hopHeightPixels, pieceSizePixels);
+    }
+
+    private void SpawnHop(Vector2 start, Color colour, float seconds, Vector2 reachPixels, Vector2 heightPixels, Vector2 sizePixels)
     {
         if (IsWallAt(start)) return;   // never start inside a wall
 
@@ -2253,8 +2302,8 @@ public class HazardTileFx : MonoBehaviour
         }
         if (hop == null) return;   // every piece is busy
 
-        float distance = RollFloat(hopDistancePixels) / pixelsPerUnit;
-        float height = RollFloat(hopHeightPixels) / pixelsPerUnit;
+        float distance = RollFloat(reachPixels) / pixelsPerUnit;
+        float height = RollFloat(heightPixels) / pixelsPerUnit;
 
         // Try a few directions and keep the one that gets furthest before a wall (all of them are fine when there are no walls).
         Vector2 end = start;
@@ -2278,7 +2327,7 @@ public class HazardTileFx : MonoBehaviour
         hop.height = FitHeight(start, end, height);
         hop.life = Mathf.Max(0.1f, seconds);
         hop.age = 0f;
-        hop.size = Mathf.Max(0.5f, RollFloat(pieceSizePixels)) / pixelsPerUnit;
+        hop.size = Mathf.Max(0.5f, RollFloat(sizePixels)) / pixelsPerUnit;
         hop.colour = colour;
         hop.active = true;
         activeHops++;
