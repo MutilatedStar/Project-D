@@ -14,6 +14,8 @@ using UnityEngine;
 ///                             While you hold, the bar under the slot fills up. Letting go early gives the small wave.
 ///
 ///   A wave hurts every foe (and every drone, and with PVP on the other player) the ring passes over, each only once per wave.
+///   DRONES also follow the robot's polarity (MagneticPulse): with ATTRACT on when the wave is sent, the ring pulls a drone in toward the
+///   player; with REPEL on (or no MagneticPulse in the scene) it shoves the drone away. The distance is the wave's own Knockback.
 ///   Walls stop it: nothing behind a wall is hit. The wave keeps opening out if you switch to another tool.
 ///   After a wave the tool needs its cooldown before the next one.
 /// </summary>
@@ -57,6 +59,10 @@ public class PulseWaveTool : PlayerTool
         [Tooltip("The speed the big wave gives a pushed object (Unity units per second). The object's own drag slows it down again.")]
         [Min(0f)] public float pushSpeed = 7f;
 
+        [Header("Drones")]
+        [Tooltip("Attract only: a drone that is pulled in is never dragged closer than this to the middle of the wave, so it stops short of the player instead of landing on them.")]
+        [Min(0f)] public float pullStopDistance = 1.2f;
+
         [Header("Look")]
         public Color waveColor = new Color(0.85f, 0.5f, 1f);
         public Color glowColor = new Color(0.95f, 0.8f, 1f);
@@ -78,6 +84,7 @@ public class PulseWaveTool : PlayerTool
         public float damage;
         public float knockback;
         public bool push;
+        public bool pull;   // sent while the robot was on Attract: drones are pulled in instead of shoved away
 
         public readonly HashSet<FoeController> foes = new HashSet<FoeController>();
         public readonly HashSet<CoopHealth> players = new HashSet<CoopHealth>();
@@ -88,7 +95,7 @@ public class PulseWaveTool : PlayerTool
         public SpriteRenderer ring;
         public SpriteRenderer glow;
 
-        public void Begin(Vector2 from, bool isStrong, float seconds, float reach, float hurt, float shove, bool shoveObjects)
+        public void Begin(Vector2 from, bool isStrong, float seconds, float reach, float hurt, float shove, bool shoveObjects, bool pullDrones)
         {
             active = true;
             strong = isStrong;
@@ -100,6 +107,7 @@ public class PulseWaveTool : PlayerTool
             damage = hurt;
             knockback = shove;
             push = shoveObjects;
+            pull = pullDrones;
             foes.Clear();
             players.Clear();
             drones.Clear();
@@ -210,7 +218,8 @@ public class PulseWaveTool : PlayerTool
                 strong ? s.holdRadius : s.tapRadius,
                 Damage(strong ? s.holdDamage : s.tapDamage),
                 strong ? s.holdKnockback : s.tapKnockback,
-                strong && s.pushObjects);
+                strong && s.pushObjects,
+                RobotIsAttracting());
 
         cooldownTotal = Cooldown(strong ? s.cooldown : s.tapCooldown);
         cooldownLeft = cooldownTotal;
@@ -290,8 +299,25 @@ public class PulseWaveTool : PlayerTool
             w.drones.Add(drone);
             if (Blocked(w.origin, where)) continue;
 
-            drone.TakeHit(w.damage, PushDirection(w.origin, where));
+            Vector2 away = PushDirection(w.origin, where);
+            if (w.pull)
+            {
+                // Pulled toward the middle of the wave, but never closer than Pull Stop Distance, so it cannot be dragged onto the player.
+                float room = Mathf.Max(0f, Vector2.Distance(w.origin, where) - s.pullStopDistance);
+                drone.TakeHit(w.damage, -away, Mathf.Min(w.knockback, room));
+            }
+            else
+            {
+                drone.TakeHit(w.damage, away, w.knockback);
+            }
         }
+    }
+
+    // The robot's polarity when the wave is sent decides the whole wave. No MagneticPulse in the scene = plain shove away.
+    private static bool RobotIsAttracting()
+    {
+        MagneticPulse robot = MagneticPulse.Instance;
+        return robot != null && robot.Polarity == PolarityMode.Attract;
     }
 
     // PVP: with PvpMode on, the ring also hurts the OTHER player. Off = players can never hurt each other.

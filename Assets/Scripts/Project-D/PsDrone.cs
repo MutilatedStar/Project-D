@@ -384,18 +384,27 @@ public class PsDrone : MonoBehaviour
     // ------------------------------------------------------------ being hit
 
     /// <summary>
-    /// A tool hits the drone (the sword, the Pulse Wave). Takes health off it, shoves it a little and makes it flash.
+    /// A tool hits the drone (the sword, the Pulse Wave). Takes health off it, shoves it a little (Hit Knockback) and makes it flash.
     /// Returns true if this hit destroyed it.
     /// </summary>
     public bool TakeHit(float amount, Vector2 pushDirection)
+    {
+        return TakeHit(amount, pushDirection, hitKnockback);
+    }
+
+    /// <summary>
+    /// Same, but the tool decides how far the drone is moved along pushDirection (world units). The Pulse Wave uses this so it can
+    /// push a drone away or pull it in, by its own knockback instead of the drone's Hit Knockback.
+    /// </summary>
+    public bool TakeHit(float amount, Vector2 pushDirection, float pushDistance)
     {
         if (!destroyable || dead || amount <= 0f) return false;
 
         healthLeft -= amount;
 
-        if (hitKnockback > 0f && pushDirection.sqrMagnitude > 0.0001f)
+        if (pushDistance > 0f && pushDirection.sqrMagnitude > 0.0001f)
         {
-            transform.position += (Vector3)(pushDirection.normalized * hitKnockback);
+            transform.position += (Vector3)(pushDirection.normalized * pushDistance);
         }
 
         // A drone that is hit has noticed whoever hit it: it is spotted next time the sight check runs.

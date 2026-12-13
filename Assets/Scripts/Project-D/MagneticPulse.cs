@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Ilumisoft.HealthSystem;
 
@@ -13,9 +14,13 @@ using Ilumisoft.HealthSystem;
 /// barely stirs and one next to the robot moves fastest. Attract also fades to nothing inside Stop Distance, so the crate glides up to the robot and stops short of
 /// it instead of ramming it. Movement, walls, corners and crate-to-crate contact are all left to the physics engine.
 ///
+/// The glow (Polarity Aura) is always drawn UNDER the player: every frame it copies the sorting layer of the lowest sprite on the player and sits
+/// one order below it, so it stays underneath however the player's own sorting changes (the Pulse Wave ring is an effect and is left on top).
+///
 /// The numbers below are the ones Polarity Shift's rooms were checked against (see the testing report); change them and the rooms may need a second look.
 /// </summary>
 [DisallowMultipleComponent]
+[DefaultExecutionOrder(200)]   // its LateUpdate runs after whatever changes the player's sorting this frame
 public class MagneticPulse : MonoBehaviour
 {
     public static MagneticPulse Instance { get; private set; }
@@ -49,6 +54,7 @@ public class MagneticPulse : MonoBehaviour
     private CoopHealth player;
     private float pulseLeft, cooldownLeft;
     private SpriteRenderer aura, wave;
+    private readonly List<SpriteRenderer> sortScratch = new List<SpriteRenderer>();
 
     private void Awake()
     {
@@ -89,6 +95,11 @@ public class MagneticPulse : MonoBehaviour
         }
 
         UpdateVisuals();
+    }
+
+    private void LateUpdate()
+    {
+        KeepGlowUnderPlayer();
     }
 
     private void FixedUpdate()
@@ -165,6 +176,38 @@ public class MagneticPulse : MonoBehaviour
         wave.sprite = PolarityArt.Ring;
         PolarityArt.Style(wave, PolarityArt.OrderFx);
         wave.enabled = false;
+    }
+
+    // Sorting is read from the player's own sprites every frame (the glow and the ring are left out), so a player whose sorting order moves
+    // around can never end up beneath the glow. With no player sprite found it keeps the default placement from PolarityArt.
+    private void KeepGlowUnderPlayer()
+    {
+        if (aura == null) return;
+
+        Transform root = player != null ? player.transform : transform;
+        root.GetComponentsInChildren<SpriteRenderer>(false, sortScratch);
+
+        bool found = false;
+        int lowestLayerId = 0, lowestLayerValue = 0, lowestOrder = 0;
+        for (int i = 0; i < sortScratch.Count; i++)
+        {
+            SpriteRenderer r = sortScratch[i];
+            if (r == null || r == aura || r == wave || !r.enabled) continue;
+
+            int layerValue = SortingLayer.GetLayerValueFromID(r.sortingLayerID);
+            if (!found || layerValue < lowestLayerValue || (layerValue == lowestLayerValue && r.sortingOrder < lowestOrder))
+            {
+                found = true;
+                lowestLayerId = r.sortingLayerID;
+                lowestLayerValue = layerValue;
+                lowestOrder = r.sortingOrder;
+            }
+        }
+        sortScratch.Clear();
+
+        if (!found) return;
+        aura.sortingLayerID = lowestLayerId;
+        aura.sortingOrder = lowestOrder - 1;
     }
 
     private void UpdateVisuals()
