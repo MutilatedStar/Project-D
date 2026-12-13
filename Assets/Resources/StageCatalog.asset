@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageCatalog
   stageScene: Puzzle
   stages:
-  - id: stagemarkerart
-    displayName: StageMarkerArt
+  - id: Intake-Bay
+    displayName: Intake Bay
     mode: 0
     order: 0
     thumbnail: {fileID: 0}

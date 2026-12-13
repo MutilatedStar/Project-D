@@ -16,7 +16,7 @@ using UnityEngine.SceneManagement;
 ///      scores and the overall rank. A room that was never cleared caps that rank (P, S and A become impossible).
 ///
 /// TWO WAYS TO PLAY IT
-///   Level Select   a stage picked in Level Select is one room: the drop-down offers RETRY / LEVEL SELECT / NEXT LEVEL. The rank goes on that stage's
+///   Level Select   a stage picked in Level Select is one room: the drop-down offers RETRY / MAIN MENU / NEXT LEVEL. The rank goes on that stage's
 ///                  card. The win screen shows after the stage numbered Room Count (the sixth stage, by default) using your BEST result on each stage.
 ///   Dungeon        Easy / Normal / Hard has no stage: every floor is a room (room 1 = the first floor) and the drop-down's button goes down to the next
 ///                  one (or to the Shop). The win screen shows after floor Room Count, using THIS run's results.
@@ -225,7 +225,7 @@ public class LevelResults : MonoBehaviour
             // The scene is going away with a screen up: nothing may stay locked or frozen.
             IsActive = false;
             closedFrame = Time.frameCount;
-            LockPlayers(false);   // RETRY / LEVEL SELECT / NEXT LEVEL leave through here and never unlocked the players
+            LockPlayers(false);   // RETRY / MAIN MENU / NEXT LEVEL leave through here and never unlocked the players
             FoeController.Frozen = false;
         }
     }
@@ -576,7 +576,7 @@ public class LevelResults : MonoBehaviour
     private void BuildStageChoices(ResultsUi.RoomView view, LevelInfo level, RankSettings settings, Func<ResultsUi.Panel> panelOf)
     {
         view.choices.Add(Choice("RETRY", StageUi.Orange, () => ReloadStage(level.id)));
-        view.choices.Add(Choice("LEVEL SELECT", StageUi.Blue, () => LeaveToLevelSelect(settings)));
+        view.choices.Add(Choice("MAIN MENU", StageUi.Violet, () => LeaveToMainMenu(settings)));
 
         if (level.isLast)
         {

@@ -11,10 +11,11 @@ using TMPro;
 using Ilumisoft.HealthSystem;
 
 /// <summary>
-/// CORES    walk over one to take it. It is counted in PolarityRun, so the score and results screens see it.
+/// CORES    walk over one to take it: +5% health (EnergyCore.HealFraction). It is counted in PolarityRun, so the score and results screens see it.
 /// HATCH    DifficultyRules.CoresNeeded decides: Easy 1 core, Medium 3, Hard all (never more than the stage has). PVP: open.
 /// DOORS    with a Polarity Room, the room keeps blocking and opening them. Without one, this does (crates press the plates).
-/// EXIT     with a Polarity Room: room.CompleteRoom() (score, results, next room). Without one: a clear banner, then the menu.
+/// EXIT     with a Polarity Room: room.CompleteRoom() (score, results, next room). Without one: LevelResults.Complete, the SAME results screen
+///          (time, cores, score, rank, then RETRY / MAIN MENU / NEXT LEVEL). Only when the ranks are switched off does the old clear banner run.
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(StageDefinition))]
@@ -25,7 +26,7 @@ public class StageMarkerPlay : MonoBehaviour
     [Range(0.2f, 1f)] public float pickupRadius = 0.55f;
     [Tooltip("Show CORES x / y and the hatch state at the bottom of the screen.")]
     public bool showReadout = true;
-    [Tooltip("Where a cleared stage goes when it has no Polarity Room.")]
+    [Tooltip("Only used when the results screen is switched off (Rank Settings > Enabled) and the stage has no Polarity Room: where the clear banner sends you. The results screen's Main Menu button uses Rank Settings > Main Menu Scene.")]
     public string menuScene = "Mainmenu";
 
     private StageDefinition stage;
@@ -76,6 +77,7 @@ public class StageMarkerPlay : MonoBehaviour
         {
             PolarityRun.BeginRoom();
             BuildDoorWalls();
+            BuildEnergyCores();
         }
         DifficultyRules.StartDangerTimer();   // only counts on Hard
         if (showReadout && total > 0) BuildReadout();
@@ -137,9 +139,19 @@ public class StageMarkerPlay : MonoBehaviour
         for (int i = 0; i < stage.cores.Count; i++)
         {
             Transform core = stage.cores[i];
-            if (core == null || taken.Contains(core) || !AnyPlayerWithin(core.position, pickupRadius * tile)) continue;
+            if (core == null || taken.Contains(core)) continue;
+
+            CoopHealth taker = PlayerWithin(core.position, pickupRadius * tile);
+            if (taker == null) continue;
 
             taken.Add(core);
+
+            // Exactly one 5% heal per core. Every marker normally has a real Energy Core (PolarityRoom or BuildEnergyCores built it), and that core
+            // does the heal (Take is safe even if it already collected itself this frame). Only a marker with no Energy Core on it is healed here.
+            EnergyCore built = EnergyCore.At(core.position, 0.45f * tile);
+            if (built != null) built.Take(taker);
+            else EnergyCore.Heal(taker);
+
             if (art != null) art.SetCoreCollected(i, true);
             core.gameObject.SetActive(false);
             Say(HatchUnlocked ? "CORE COLLECTED - HATCH OPEN" : "CORE COLLECTED");
@@ -180,6 +192,24 @@ public class StageMarkerPlay : MonoBehaviour
                 wall.enabled = !open;
             }
         }
+    }
+
+    // With no Polarity Room nothing builds the energy cores, so they are built here the way PolarityRoom does it: a real Energy Core on every
+    // marker. That is what makes a core heal 5%, score its points and show up in the results screen (LevelResults counts Energy Cores).
+    private void BuildEnergyCores()
+    {
+        for (int i = 0; i < stage.cores.Count; i++)
+        {
+            Transform marker = stage.cores[i];
+            if (marker == null) continue;
+
+            GameObject go = new GameObject("Energy Core");
+            go.transform.SetParent(transform, false);
+            go.transform.position = new Vector3(marker.position.x, marker.position.y, 0f);
+            go.AddComponent<EnergyCore>();
+        }
+
+        LevelResults.NotifyCollectablesReset();   // the results screen counted this room's cores a moment ago, before these existed
     }
 
     private void BuildDoorWalls()
@@ -223,13 +253,17 @@ public class StageMarkerPlay : MonoBehaviour
         }
         else
         {
-            StartCoroutine(ClearStage());
+            DifficultyRules.StopDangerTimer();
+
+            // The same results screen the Polarity Room stages use: time, cores, score and rank, saved as this stage's best, then
+            // RETRY / MAIN MENU / NEXT LEVEL. It returns false when the ranks are switched off (or in a PVP arena): then the old banner runs.
+            // (Outside Level Select, with no stage picked, the screen has one button and calls the banner when it is pressed.)
+            if (!LevelResults.Complete(() => StartCoroutine(ClearStage()))) StartCoroutine(ClearStage());
         }
     }
 
     private IEnumerator ClearStage()
     {
-        DifficultyRules.StopDangerTimer();
         StageBanner.Show(this, "Stage Clear", "CORES " + taken.Count + " / " + total, StageUi.Teal, 2f);
         yield return new WaitForSecondsRealtime(3f);
 
@@ -238,14 +272,20 @@ public class StageMarkerPlay : MonoBehaviour
         else Debug.LogWarning("Stage Marker Play: scene '" + menuScene + "' is not in Build Settings.", this);
     }
 
-    private static bool AnyPlayerWithin(Vector2 at, float radius)
+    /// <summary>The first living player whose centre is within radius of the point, or null.</summary>
+    private static CoopHealth PlayerWithin(Vector2 at, float radius)
     {
         for (int i = 0; i < CoopHealth.Players.Count; i++)
         {
             CoopHealth p = CoopHealth.Players[i];
-            if (p != null && p.IsAlive && Vector2.Distance(PolarityPlayer.Center(p), at) <= radius) return true;
+            if (p != null && p.IsAlive && Vector2.Distance(PolarityPlayer.Center(p), at) <= radius) return p;
         }
-        return false;
+        return null;
+    }
+
+    private static bool AnyPlayerWithin(Vector2 at, float radius)
+    {
+        return PlayerWithin(at, radius) != null;
     }
 
     // ------------------------------------------------------------ readout
