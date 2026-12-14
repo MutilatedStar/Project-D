@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Ilumisoft.HealthSystem;
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEngine.Tilemaps;
@@ -119,9 +120,139 @@ public class StageDefinition : MonoBehaviour
         return basePoint + new Vector3(0.5f * Mathf.Max(0, playerNumber - 1), 0f, 0f);
     }
 
+    // ------------------------------------------------------------ which stage the players are in
+
+    // The stage the players were in at the last look. Kept so a stage doesn't flicker on and off while the robot walks around it.
+    private static StageDefinition lastPlayed;
+
+    private Rect area;
+    private bool areaReady;
+
+    /// <summary>
+    /// The rectangle this stage's markers sit in (spawns, hatch, doors, plates, cores) plus half a tile or so of margin. Measured the first
+    /// time it is asked for. Rooms don't overlap, so a robot standing on a marker is inside exactly one stage's rectangle.
+    /// </summary>
+    public Rect PlayArea
+    {
+        get
+        {
+            if (!areaReady)
+            {
+                area = MeasureArea();
+                areaReady = true;
+            }
+            return area;
+        }
+    }
+
+    private Rect MeasureArea()
+    {
+        List<Vector3> points = new List<Vector3>();
+        AddPoint(points, player1Spawn);
+        AddPoint(points, player2Spawn);
+        AddPoint(points, exitHatch);
+        for (int d = 0; doors != null && d < doors.Count; d++)
+        {
+            StageDoor door = doors[d];
+            if (door == null) continue;
+            for (int b = 0; b < door.doorBlocks.Count; b++) AddPoint(points, door.doorBlocks[b]);
+            for (int p = 0; p < door.plates.Count; p++) AddPoint(points, door.plates[p]);
+        }
+        for (int c = 0; cores != null && c < cores.Count; c++) AddPoint(points, cores[c]);
+        if (points.Count == 0) points.Add(transform.position);
+
+        float minX = points[0].x, maxX = minX, minY = points[0].y, maxY = minY;
+        for (int i = 1; i < points.Count; i++)
+        {
+            minX = Mathf.Min(minX, points[i].x);
+            maxX = Mathf.Max(maxX, points[i].x);
+            minY = Mathf.Min(minY, points[i].y);
+            maxY = Mathf.Max(maxY, points[i].y);
+        }
+
+        const float margin = 0.75f;
+        return Rect.MinMaxRect(minX - margin, minY - margin, maxX + margin, maxY + margin);
+    }
+
+    private static void AddPoint(List<Vector3> points, Transform marker)
+    {
+        if (marker != null) points.Add(marker.position);
+    }
+
+    /// <summary>
+    /// The Puzzle stage the players are in RIGHT NOW (null in a PVP arena). This is what Stage Marker Play asks, again and again, to know
+    /// whether its stage is the one to run.
+    ///
+    /// Why it isn't just StageLauncher.Current: that is only the stage the MENU picked, and it is set once when the scene opens. When the players
+    /// go on to the NEXT stage inside the same scene it still names the first one, so the next stage never switched its doors on.
+    ///
+    ///   first look   the stage the menu picked, if the robot is in it
+    ///   after that   the stage whose marker rectangle the robot's centre is in (the smallest one if two overlap)
+    ///   in between   the robot is outside every rectangle (a far corner of a big room): the stage it was in stays
+    ///   no robot yet the menu's stage, else the stage whose start is nearest the robot
+    /// </summary>
+    public static StageDefinition CurrentlyPlayed()
+    {
+        StageDefinition launched = StageLauncher.Current;
+        if (launched != null && launched.mode != StageMode.Puzzle)
+        {
+            lastPlayed = null;
+            return null;
+        }
+
+        if (lastPlayed != null && (lastPlayed.mode != StageMode.Puzzle || !All.Contains(lastPlayed))) lastPlayed = null;
+
+        CoopHealth player = PolarityPlayer.Current;
+        if (player == null)
+        {
+            if (lastPlayed == null) lastPlayed = launched;
+            return lastPlayed;
+        }
+
+        Vector2 at = PolarityPlayer.Center(player);
+        StageDefinition inside = null;
+        float smallest = float.MaxValue;
+        for (int i = 0; i < All.Count; i++)
+        {
+            StageDefinition s = All[i];
+            if (s == null || s.mode != StageMode.Puzzle) continue;
+
+            Rect r = s.PlayArea;
+            if (!r.Contains(at)) continue;
+
+            if (s == launched && lastPlayed == null) { inside = s; break; }   // first look: the stage the menu picked wins
+
+            float size = r.width * r.height;
+            if (size < smallest) { smallest = size; inside = s; }
+        }
+
+        if (inside != null) { lastPlayed = inside; return inside; }
+        if (lastPlayed != null) return lastPlayed;
+        if (launched != null) { lastPlayed = launched; return launched; }
+
+        lastPlayed = Nearest(at);
+        return lastPlayed;
+    }
+
+    private static StageDefinition Nearest(Vector2 at)
+    {
+        StageDefinition best = null;
+        float bestDistance = float.MaxValue;
+        for (int i = 0; i < All.Count; i++)
+        {
+            StageDefinition s = All[i];
+            if (s == null || s.mode != StageMode.Puzzle) continue;
+
+            float d = Vector2.Distance(s.SpawnFor(1), at);
+            if (d < bestDistance) { bestDistance = d; best = s; }
+        }
+        return best;
+    }
+
     private void OnEnable()
     {
         if (!All.Contains(this)) All.Add(this);
+        areaReady = false;
     }
 
     private void OnDisable()
@@ -133,6 +264,7 @@ public class StageDefinition : MonoBehaviour
     private static void ResetStatics()
     {
         All.Clear();
+        lastPlayed = null;
     }
 
     [ContextMenu("Create Spawn Points")]

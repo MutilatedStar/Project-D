@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Tilemaps;
 using TMPro;
 using Ilumisoft.HealthSystem;
 
@@ -35,10 +36,13 @@ public class StageMarkerPlay : MonoBehaviour
 
     private readonly HashSet<Transform> taken = new HashSet<Transform>();
     private readonly List<List<BoxCollider2D>> doorWalls = new List<List<BoxCollider2D>>();
+    private readonly List<List<Collider2D>> released = new List<List<Collider2D>>();   // solid things OTHER scripts put on a door's tiles, switched off while it is open
+    private readonly List<Collider2D> hits = new List<Collider2D>();
+    private bool[] reported;
     private bool[] latched;
     private int total;
     private float tile = 1f;
-    private bool ready, cleared;
+    private bool ready, cleared, built;
 
     private Canvas hud;
     private TextMeshProUGUI readout;
@@ -52,6 +56,9 @@ public class StageMarkerPlay : MonoBehaviour
     private int Needed { get { return DifficultyRules.CoresNeeded(total); } }
     public bool HatchUnlocked { get { return DifficultyRules.HatchStartsUnlocked || taken.Count >= Needed; } }
 
+    // Stage Marker Play sits on EVERY Puzzle stage, but only the stage the players are in runs. The players can go on to the NEXT stage without
+    // this scene reloading, and then StageLauncher.Current still names the FIRST stage. So this does not decide once at the start and give up:
+    // it keeps asking which stage is being played, switches itself on when its stage becomes the one, and off again when the players leave.
     private IEnumerator Start()
     {
         stage = GetComponent<StageDefinition>();
@@ -63,46 +70,59 @@ public class StageMarkerPlay : MonoBehaviour
             yield return null;
         }
         yield return new WaitForSecondsRealtime(0.25f);   // StageLauncher moves the players to the spawns first
-        if (!IsBeingPlayed()) yield break;
 
-        art = GetComponent<StageMarkerArt>();
-        room = GetComponent<PolarityRoom>();
-        tile = StageMarkerArt.MeasureTile(this, art != null ? art.tileSizeOverride : 0f);
-
-        total = 0;
-        for (int i = 0; i < stage.cores.Count; i++) if (stage.cores[i] != null) total++;
-        latched = new bool[stage.doors.Count];
-
-        if (room == null)
+        while (true)
         {
-            PolarityRun.BeginRoom();
-            BuildDoorWalls();
-            BuildEnergyCores();
+            bool played = IsBeingPlayed();
+            if (played && !ready) Activate();
+            else if (!played && ready) Deactivate();
+            yield return new WaitForSecondsRealtime(0.25f);
         }
-        DifficultyRules.StartDangerTimer();   // only counts on Hard
-        if (showReadout && total > 0 && room == null) BuildReadout();
-        ready = true;
     }
 
-    // The stage the menu picked. Pressing Play straight in the scene: the puzzle stage whose start is nearest the robot.
+    // The first time this stage is played: measure it and build its door walls and energy cores. A stage that is switched on again later
+    // (the players came back) keeps what it built and just carries on.
+    private void Activate()
+    {
+        if (!built)
+        {
+            built = true;
+            art = GetComponent<StageMarkerArt>();
+            room = GetComponent<PolarityRoom>();
+            tile = StageMarkerArt.MeasureTile(this, art != null ? art.tileSizeOverride : 0f);
+
+            total = 0;
+            for (int i = 0; i < stage.cores.Count; i++) if (stage.cores[i] != null) total++;
+            latched = new bool[stage.doors.Count];
+            reported = new bool[stage.doors.Count];
+            for (int d = 0; d < stage.doors.Count; d++) released.Add(new List<Collider2D>());
+
+            if (room == null)
+            {
+                PolarityRun.BeginRoom();
+                BuildDoorWalls();
+                BuildEnergyCores();
+            }
+            if (showReadout && total > 0 && room == null) BuildReadout();
+        }
+
+        DifficultyRules.StartDangerTimer();   // only counts on Hard
+        ready = true;
+        Debug.Log("Stage Marker Play: '" + stage.Title + "' is the stage being played, its doors and cores are live.", this);
+    }
+
+    // The players moved on to another stage: stop reacting and hide this stage's readout. The doors stay as they were.
+    private void Deactivate()
+    {
+        ready = false;
+        cleared = false;
+        if (hud != null) hud.enabled = false;
+    }
+
+    // Which stage the players are in is StageDefinition's job (see CurrentlyPlayed).
     private bool IsBeingPlayed()
     {
-        if (StageLauncher.Current != null) return StageLauncher.Current == stage;
-
-        CoopHealth player = PolarityPlayer.Current;
-        if (player == null) return false;
-
-        Vector2 at = PolarityPlayer.Center(player);
-        StageDefinition best = null;
-        float bestDistance = float.MaxValue;
-        for (int i = 0; i < StageDefinition.All.Count; i++)
-        {
-            StageDefinition s = StageDefinition.All[i];
-            if (s == null || s.mode != StageMode.Puzzle) continue;
-            float d = Vector2.Distance(s.SpawnFor(1), at);
-            if (d < bestDistance) { bestDistance = d; best = s; }
-        }
-        return best == stage;
+        return StageDefinition.CurrentlyPlayed() == stage;
     }
 
     private void Update()
@@ -181,6 +201,7 @@ public class StageMarkerPlay : MonoBehaviour
             bool open = count > 0 && every;
             if (door.latchOpen) open = latched[d] = latched[d] || open;
             if (art != null) art.SetDoorOpen(d, open);
+            ReleaseOtherBlockers(d, door, open);
 
             if (d >= doorWalls.Count) continue;
             for (int b = 0; b < doorWalls[d].Count; b++)
@@ -192,6 +213,66 @@ public class StageMarkerPlay : MonoBehaviour
                 wall.enabled = !open;
             }
         }
+    }
+
+    // This script's own Door Walls are not the only thing that can be solid on a door's tiles: a Polarity Room builds a barrier of its own, and
+    // it only opens it for the room it thinks is current. So when a door is open, anything else that is still solid on its tiles is switched
+    // off (and switched on again when the door closes), and the Console says what it was. The painted tilemaps, robots and crates are left alone.
+    private void ReleaseOtherBlockers(int d, StageDoor door, bool open)
+    {
+        if (d >= released.Count) return;
+        List<Collider2D> list = released[d];
+
+        if (!open)
+        {
+            for (int i = 0; i < list.Count; i++) if (list[i] != null) list[i].enabled = true;
+            list.Clear();
+            return;
+        }
+
+        ContactFilter2D any = new ContactFilter2D();
+        any.NoFilter();
+
+        int found = 0;
+        for (int b = 0; b < door.doorBlocks.Count; b++)
+        {
+            Transform block = door.doorBlocks[b];
+            if (block == null) continue;
+
+            Physics2D.OverlapBox(block.position, new Vector2(tile, tile) * 0.8f, 0f, any, hits);
+            for (int h = 0; h < hits.Count; h++)
+            {
+                Collider2D c = hits[h];
+                if (!IsDoorBarrier(c)) continue;
+
+                found++;
+                if (!list.Contains(c))
+                {
+                    list.Add(c);
+                    Debug.Log("Stage Marker Play: door '" + door.label + "' is open, so '" + c.name + "' (" + c.GetType().Name + ", layer "
+                              + LayerMask.LayerToName(c.gameObject.layer) + ") was switched off.", c);
+                }
+                c.enabled = false;
+            }
+        }
+
+        if (found == 0 && list.Count == 0 && !reported[d])
+        {
+            reported[d] = true;
+            Debug.Log("Stage Marker Play: door '" + door.label + "' is open and nothing extra is solid on its tiles. If the way is still blocked, "
+                    + "it is a painted wall tile under the door block (Stage Definition > Erase Wall Tiles Under Doors).", this);
+        }
+    }
+
+    private bool IsDoorBarrier(Collider2D c)
+    {
+        if (c == null || !c.enabled || c.isTrigger) return false;
+        if (c.name == "Door Wall" && c.transform.IsChildOf(transform)) return false;   // this script's own walls are handled in UpdateDoors
+        if (c is TilemapCollider2D || c is CompositeCollider2D) return false;           // the painted floor and walls
+        if (c.GetComponentInParent<CoopHealth>() != null) return false;                 // a robot
+
+        Rigidbody2D body = c.attachedRigidbody;
+        return body == null || body.bodyType == RigidbodyType2D.Static;                 // a crate moves, so it is not a barrier
     }
 
     // With no Polarity Room nothing builds the energy cores, so they are built here the way PolarityRoom does it: a real Energy Core on every
