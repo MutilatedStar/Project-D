@@ -89,6 +89,7 @@ public class PauseController : MonoBehaviour
     private const int MaxPlayers = 4;
     private const int MaxRows = 6;              // the longest page (Main and Graphics) has six rows
     private const int MaxTypedDigits = 9;       // fits an int, so typing can never overflow
+    private const int PauseSortingOrder = short.MaxValue;   // the highest a Canvas can have: the menu draws over all other UI
 
     private const float FirstRowY = 260f;       // canvas units (the canvas is 1920 x 1080)
     private const float RowSpacing = 104f;
@@ -232,8 +233,6 @@ public class PauseController : MonoBehaviour
     [SerializeField] private bool logWorldState = false;
 
     [Header("Look")]
-    [Tooltip("Draw order of the menu's canvas. Higher is drawn on top of other canvases (the Lights Out screen is 600).")]
-    [SerializeField] private int canvasSortingOrder = 500;
     [Tooltip("The simple black backdrop behind the menu (0 = none, 1 = fully black). Not fully black on purpose: the level shows through. " +
              "The rank screens use the same look (Level Results > Backdrop Opacity). The Lights Out screen stays fully black.")]
     [SerializeField, Range(0f, 1f)] private float dimAmount = ScreenDim.DefaultOpacity;
@@ -278,6 +277,7 @@ public class PauseController : MonoBehaviour
 
     // ------------------------------------------------------------ state
 
+    private GameObject _canvasObject;
     private GameObject _root;
     private TMP_Text _titleLabel;
     private TMP_Text _hintLabel;
@@ -389,6 +389,7 @@ public class PauseController : MonoBehaviour
     {
         // Never leave the game frozen or locked behind, e.g. when another scene replaces this one.
         ReleaseWorld();
+        if (_canvasObject != null) Destroy(_canvasObject);   // not a child of this object, so it is removed by hand
         if (instance == this) instance = null;
     }
 
@@ -1711,11 +1712,11 @@ public class PauseController : MonoBehaviour
     private void BuildUi()
     {
         var canvasObject = new GameObject("PauseCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        canvasObject.transform.SetParent(transform, false);
+        _canvasObject = canvasObject;   // stays at the scene root: nested under another Canvas, its sorting order would be ignored
 
         Canvas canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = canvasSortingOrder;
+        canvas.sortingOrder = PauseSortingOrder;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

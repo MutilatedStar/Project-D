@@ -10,10 +10,11 @@ using Ilumisoft.HealthSystem;
 /// ONE POLARITY SHIFT ROOM. Put it on the same object as that room's StageDefinition (the Polarity Shift > Build Rooms tool does this for all five).
 /// The stage system stays in charge of the room list, the stage-select cards, the spawn point and the saved ranks; this adds what a room needs to PLAY:
 ///
-///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself: from its map (PolarityRoomLibrary) the crates, charger, electric floor,
-///             arrow traps and the bevelled wall corners, and from its Stage Definition the exit hatch, the pressure plate doors (with their plates) and the energy cores,
+///   BUILD     When the scene opens, ONLY the room that was picked (StageSelection) builds itself: from its map (PolarityRoomLibrary) the crates and arrow traps
+///             (a room with no painted Grid also gets the map's charger, electric floor and bevelled wall corners), and from its Stage Definition the exit hatch, the pressure plate doors (with their plates) and the energy cores,
 ///             all drawn with the Tile Palette sprites (PolarityTileSet).
 ///             The FLOOR AND WALLS are painted Tilemaps in the scene (a "Grid" child of the room object, with "Floor" and "Walls" tilemaps, made from the Tile Palette).
+///             A painted room also paints its own electric floor and healing tiles, so the map's E, e, S and bevels are NOT built on top of it.
 ///             At start the walls are merged into one smooth composite collider so crates never snag on tile seams.
 ///             If a room has no painted Grid, it draws its own floor and walls from the same map instead, so it still works.
 ///             The other rooms stay empty.
@@ -357,8 +358,8 @@ public class PolarityRoom : MonoBehaviour
                 if (IsSolidChar(c))
                 {
                     if (!Exposed(x, y)) continue;
-                    // painted rooms: the Walls tilemap already draws and collides every wall tile, so only the bevelled corners (which no tile can be) are built here
-                    if (!painted || bevel) BuildWall(wallRoot.transform, c, x, y, pos);
+                    // painted rooms: the Walls tilemap already draws and collides every wall tile. The map's bevelled corners belong to the old outline, so they are left out too.
+                    if (!painted) BuildWall(wallRoot.transform, c, x, y, pos);
                     if (bevel && !painted) BuildFloor(root, x, y, pos);
                     if (c == '>' || c == '<' || c == '^' || c == 'v') BuildArrowTrap(root, c, pos);
                     continue;
@@ -369,9 +370,10 @@ public class PolarityRoom : MonoBehaviour
                 switch (c)
                 {
                     case 'C': BuildCrate(root, pos); break;
-                    case 'S': Spawn<ChargingStation>(root, "Charging Station", pos); break;
-                    case 'E': Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
-                    case 'e': Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
+                    // Never on a painted room: these draw below the painted ground, so they would be invisible and still work (damage from nothing).
+                    case 'S': if (!painted) Spawn<ChargingStation>(root, "Charging Station", pos); break;
+                    case 'E': if (!painted) Spawn<ElectricFloor>(root, "Electric Floor", pos).Setup(false); break;
+                    case 'e': if (!painted) Spawn<ElectricFloor>(root, "Electric Floor (timed)", pos).Setup(true); break;
                 }
             }
         }

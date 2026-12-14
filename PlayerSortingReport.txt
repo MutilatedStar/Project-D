@@ -1,0 +1,77 @@
+Scene: Puzzle
+Sorting layers, back to front:
+  Default (0)
+  Background (-1869315837)
+  Middleground (-44025399)
+  Foreground (-105541197)
+  Doors (-360749919)
+  Walls and Player (714069359)
+Players found: 1. Times something else changed a player's group: 0
+
+PLAYER Player 1 at (438.07, 416.82, 0.00). At start: Sorting Group on layer 'Walls and Player', order 32000, enabled True
+ Player's own renderers:
+  Player 1 [SpriteRenderer] layer 'Walls and Player', order 2, z -0.22, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Player 1/Shadow [SpriteRenderer] layer 'Background', order 2, z -0.05, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow, queue 3000
+  Player 1/JumpVisual/JumpSprite [SpriteRenderer] layer 'Walls and Player', order 0, z -0.24, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Player 1/JumpShadow [SpriteRenderer] layer 'Walls and Player', order 1, z 0.00, enabled False, Sprites/Default, queue 3000
+  Player 1/SwordPivot/SwordVisual [SpriteRenderer] layer 'Walls and Player', order 0, z -0.09, enabled False, Sprites/Default, queue 3000
+  Player 1/SwordPivot/FireSparks [ParticleSystemRenderer] layer 'Walls and Player', order 0, z 0.13, enabled True, Sprites/Default, queue 3000
+  Player 1/SwordPivot/IceSparks [ParticleSystemRenderer] layer 'Walls and Player', order 0, z 12.50, enabled True, Sprites/Default, queue 3000
+  Player 1/SwordPivot/LightningSparks [ParticleSystemRenderer] layer 'Walls and Player', order 0, z 0.13, enabled True, Sprites/Default, queue 3000
+  Player 1/SpinGlow [SpriteRenderer] layer 'Walls and Player', order 1, z -0.09, enabled False, Sprites/Default, queue 3000
+  Player 1/Damage Smoke [ParticleSystemRenderer] layer 'Walls and Player', order 3, z 0.00, enabled True, Sprites/Default, queue 3000
+  Player 1/Damage Sparks [ParticleSystemRenderer] layer 'Walls and Player', order 3, z 0.00, enabled True, Sprites/Default, queue 3000
+  Player 1/Polarity Aura [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Player 1/Pulse Wave [SpriteRenderer] layer 'Background', order 20, z 0.00, enabled False, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+ Other renderers overlapping the player:
+  Stages/Intake Bay/Grid/Floor [TilemapRenderer] layer 'Background', order -60, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Walls [TilemapRenderer] layer 'Walls and Player', order 0, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Background [TilemapRenderer] layer 'Background', order 0, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Middleground [TilemapRenderer] layer 'Middleground', order 0, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Traps [TilemapRenderer] layer 'Middleground', order 1, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Foreground [TilemapRenderer] layer 'Foreground', order 0, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Collectable [TilemapRenderer] layer 'Walls and Player', order 0, z 0.50, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Walls) [TilemapRenderer] layer 'Walls and Player', order -1, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Middleground) [TilemapRenderer] layer 'Middleground', order -1, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Traps) [TilemapRenderer] layer 'Middleground', order 0, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Background) [TilemapRenderer] layer 'Background', order -1, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Collectable) [TilemapRenderer] layer 'Walls and Player', order -1, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Foreground) [TilemapRenderer] layer 'Foreground', order -1, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Grid/Fake Shadow Tilemap (Floor) [TilemapRenderer] layer 'Background', order -61, z 0.50, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Light Lane Gap 2/Light Bridge/Light Ray Visual [SpriteRenderer] layer 'Walls and Player', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Light Lane Gap 2/Light West Terrace/Light Ray Visual [SpriteRenderer] layer 'Walls and Player', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Light Lane Gap 2/Light Lookout/Light Ray Visual [SpriteRenderer] layer 'Walls and Player', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Light Lane Gap 2/Light South Hall/Light Ray Visual [SpriteRenderer] layer 'Walls and Player', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  Stages/Intake Bay/Gimmicks/Dock Drone South [SpriteRenderer] layer 'Foreground', order 6, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Door 2 Block 1/~Marker Art Door [SpriteRenderer] layer 'Background', order 2, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Door 2 Plate 1/~Marker Art Plate [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Core 1/~Marker Art Core [SpriteRenderer] layer 'Background', order 2, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Exit Hatch/~Marker Art Hatch [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Core 3/~Marker Art Core [SpriteRenderer] layer 'Middleground', order 2, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Core 4/~Marker Art Core [SpriteRenderer] layer 'Background', order 2, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Backdrop [SpriteRenderer] layer 'Background', order -100, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Magnetic Crate/Crate [SpriteRenderer] layer 'Background', order 6, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Magnetic Crate/Glow [SpriteRenderer] layer 'Background', order 9, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Barrier Door/Door Cell/Door [SpriteRenderer] layer 'Background', order -10, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Pressure Plate/Plate Pad [SpriteRenderer] layer 'Background', order -35, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Energy Core/Core [SpriteRenderer] layer 'Background', order 6, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Energy Core/Core [SpriteRenderer] layer 'Background', order 6, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  Stages/Intake Bay/Room Contents/Energy Core/Core [SpriteRenderer] layer 'Background', order 6, z 0.00, enabled True, Cainos/Pixel Art Top Down - Basic/Sprite Default - Shadow Mask, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order -36, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order -101, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 0, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Default', order 0, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 0, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Default', order 1, z -0.22, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Middleground', order 1, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Foreground', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order -11, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Default', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 5, z 0.00, enabled True, Sprites/Default, queue 3000
+  FakeDepthShadows/Fake Shadow [SpriteRenderer] layer 'Background', order 1, z 0.00, enabled True, Sprites/Default, queue 3000
+  DepthEdgeShadows/Depth Edge Shadow (Level 1 (Middleground)) [MeshRenderer] layer 'Middleground', order 1, z 0.00, enabled True, Sprites/Default, queue 3000
+  TopDownLightRay/Light Ray Visual [SpriteRenderer] layer 'Walls and Player', order 5, z 0.00, enabled True, Sprites/Default, queue 3000

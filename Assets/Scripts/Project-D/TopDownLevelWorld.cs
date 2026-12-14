@@ -115,8 +115,9 @@ namespace Cainos.PixelArtTopDown_Basic
         [Tooltip("A landing that is blocked (the spot below is inside something solid) waits this long, then comes down anyway.")]
         [Min(0.1f)] public float blockedLandingSeconds = 1f;
 
-        [Tooltip("How high above the ground (world units, per level fallen) the sprite is drawn at the start of a fall, so the fall is SEEN: " +
-                 "the sprite drops down onto its shadow. Only used while falling, and only when Height Per Level is 0 (otherwise the levels' own height is used). 0 = no drop to see.")]
+        [Tooltip("NOT USED ANY MORE. It used to draw the sprite this high above its shadow, per level fallen, at the start of a fall (when Height Per Level is 0), " +
+                 "but a hop like that read as falling UP, and on a two-level drop it looked like snapping back onto the edge. A fall never lifts the sprite now. " +
+                 "To see the levels' height, set Height Per Level above 0. Kept so scenes that have it saved still load.")]
         [Min(0f)] public float fallDrawHeight = 0.5f;
 
         [Tooltip("Show a shadow on the level the thing will land on while it falls.")]
@@ -284,6 +285,10 @@ namespace Cainos.PixelArtTopDown_Basic
                  "OFF (normal): its own level's edge is ignored, so it can walk off the edge and fall one level; only the edge of the level ABOVE stops it. " +
                  "ON: its own level's edge stops it as well (a ledge it has to jump off, or drop through a drop zone).")]
         [SerializeField] private bool ownLevelEdgesBlock = false;
+        [Tooltip("ON (normal): the edge of EVERY level above a thing is a wall for it, not only the level directly above. So from the ground the Foreground is as walled " +
+                 "as the Middleground: it can only be reached by climbing one level at a time (jump onto the Middleground, then onto the Foreground), and it cannot be " +
+                 "walked into or under. OFF: only the level directly above is a wall, and a thing on the ground can walk straight into a higher layer.")]
+        [SerializeField] private bool blockAllHigherLevels = true;
 
         [Header("Defaults for everything that falls")]
         [SerializeField] private FallSettings defaults = new FallSettings();
@@ -547,26 +552,29 @@ namespace Cainos.PixelArtTopDown_Basic
         /// Does something standing on bodyLevel touch the edge of colliderLevel?
         ///   its own level   -> yes when Own Level Edges Block is on
         ///   the level above -> yes (the cliff it has to jump up)
-        ///   any other level -> no, the level below is ignored completely
-        ///   in the air      -> no edge at all (it is flying over them)
+        ///   any level higher still -> yes when Block All Higher Levels is on (the normal setting): a thing on the ground cannot walk into the Foreground
+        ///                      either, it has to climb one level at a time. With it off, only the level directly above counts.
+        ///   any level below -> no, the level below is ignored completely
+        ///   in the air      -> no edge at all (it is flying over them), EXCEPT for a JUMP (jumping = true): a jump climbs ONE level at most, so the edge
+        ///                      of any level two or more above is still a wall in the air. You cannot fly up onto a level you could not land on.
         /// </summary>
-        public bool ShouldCollide(int bodyLevel, int colliderLevel, bool inAir)
+        public bool ShouldCollide(int bodyLevel, int colliderLevel, bool inAir, bool jumping = false)
         {
             if (colliderLevel < 0) return true;
-            if (inAir) return false;
+            if (inAir) return jumping && colliderLevel >= bodyLevel + 2;
             if (colliderLevel == bodyLevel) return ownLevelEdgesBlock;
-            return colliderLevel == bodyLevel + 1;
+            return blockAllHigherLevels ? colliderLevel > bodyLevel : colliderLevel == bodyLevel + 1;
         }
 
         /// <summary>Switches the collision between the body's colliders and the edge of every level on or off to match ShouldCollide.</summary>
-        public void ApplyLevelColliders(Collider2D[] body, int bodyLevel, bool inAir)
+        public void ApplyLevelColliders(Collider2D[] body, int bodyLevel, bool inAir, bool jumping = false)
         {
             EnsurePrepared();
             if (collidersByLevel == null || body == null) return;
 
             for (int level = 0; level < collidersByLevel.Length; level++)
             {
-                bool ignore = !ShouldCollide(bodyLevel, level, inAir);
+                bool ignore = !ShouldCollide(bodyLevel, level, inAir, jumping);
                 Collider2D[] edges = collidersByLevel[level];
                 for (int e = 0; e < edges.Length; e++)
                 {
