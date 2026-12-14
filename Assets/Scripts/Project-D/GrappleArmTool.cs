@@ -126,6 +126,8 @@ public class GrappleArmTool : PlayerTool
     private float stuckTimer;
     private float retractTimer;
     private CarriedObject carried;
+    private PlayerView view;
+    private PlayerView View { get { return view ?? (view = new PlayerView(owner.gameObject)); } }
 
     private GameObject visualRoot;
     private SpriteRenderer rope;
@@ -308,6 +310,7 @@ public class GrappleArmTool : PlayerTool
 
     private void StartSwipe()
     {
+        View.Report("Grapple Arm swipe");
         swipeFaceAngle = owner.FacingAngle;
         swipeSign = owner.FacingSweepSign;
         swipeTimer = 0f;
@@ -402,6 +405,7 @@ public class GrappleArmTool : PlayerTool
 
     private void FireHook()
     {
+        View.Report("Grapple Arm hook");
         float t = Mathf.Clamp01((holdTime - s.tapMaxTime) / Mathf.Max(0.1f, s.chargeTime));
         hookRange = Mathf.Lerp(s.minRange, s.maxRange, t);
         hookDir = owner.FacingVector;
@@ -663,6 +667,7 @@ public class GrappleArmTool : PlayerTool
         }
 
         EnsureVisuals();
+        View.KeepOnTop(visualRoot);   // above every level's tiles; the orders set below still arrange the parts among themselves
         Vector2 hand = owner.HandVisual;
         float z = owner.transform.position.z;
         int layer = owner.SortingLayerId;

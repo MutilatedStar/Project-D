@@ -109,6 +109,8 @@ public class MagicBootsTool : PlayerTool
     private float buffTotal;
 
     private SpriteRenderer aura;
+    private PlayerView view;
+    private PlayerView View { get { return view ?? (view = new PlayerView(owner.gameObject)); } }
 
     private readonly List<Tilemap> maps = new List<Tilemap>();
     private readonly Dictionary<Tilemap, bool> mapSolid = new Dictionary<Tilemap, bool>();
@@ -375,9 +377,12 @@ public class MagicBootsTool : PlayerTool
         Color c = s.color;
         c.a = 0.55f;
         sr.color = c;
-        sr.sortingLayerID = owner.SortingLayerId;
-        sr.sortingOrder = owner.SortingOrder - 1;
-        go.transform.position = new Vector3(position.x, position.y + 0.25f, owner.transform.position.z);
+        int layer;
+        int order;
+        View.GetSorting(out layer, out order);
+        sr.sortingLayerID = layer;
+        sr.sortingOrder = order - 1;
+        go.transform.position = new Vector3(position.x, position.y + 0.25f + View.Height, owner.transform.position.z);
         go.transform.rotation = Quaternion.Euler(0f, 0f, 45f);
         go.transform.localScale = new Vector3(0.28f, 0.28f, 1f);
         Object.Destroy(go, 0.2f);
@@ -421,10 +426,14 @@ public class MagicBootsTool : PlayerTool
         c.a = (dashing || climbing ? 0.55f : 0.3f) + 0.08f * bob;
         aura.color = c;
         aura.enabled = true;
-        ToolDraw.Sort(aura, owner.SortingLayerId, owner.SortingOrder - 2);
+        int layer;
+        int order;
+        View.GetSorting(out layer, out order);
+        ToolDraw.Sort(aura, layer, order - 2);
 
         float size = s.hoverGlowSize * (1f + 0.06f * bob);
-        aura.transform.localPosition = new Vector3(s.hoverGlowOffset.x, s.hoverGlowOffset.y + 0.03f * bob, 0f);
+        Vector3 lift = owner.transform.InverseTransformVector(new Vector3(0f, View.Height, 0f));   // stays under the drawn feet
+        aura.transform.localPosition = new Vector3(s.hoverGlowOffset.x, s.hoverGlowOffset.y + 0.03f * bob, 0f) + lift;
         aura.transform.localScale = new Vector3(size, size * 0.6f, 1f);
     }
 
@@ -595,14 +604,33 @@ public class MagicBootsTool : PlayerTool
 
         if (climbIgnored.Count == 0) return;
 
+        DrawOverWall(probe);
         climbing = true;
         lastSafe = pos;
         exitTimer = 0f;
         owner.SetSpeedMultiplier(climbKey, s.climbSpeedFactor);
     }
 
+    // The climbed wall is usually on a higher sorting layer than the player, who would vanish behind it: draw the player over it.
+    private void DrawOverWall(Vector2 probe)
+    {
+        TilemapRenderer top = null;
+        for (int i = 0; i < maps.Count; i++)
+        {
+            if (maps[i] == null || !MapHasClimbableAt(maps[i], probe)) continue;
+
+            TilemapRenderer r = maps[i].GetComponent<TilemapRenderer>();
+            if (r == null || !r.enabled) continue;
+            if (top == null || PlayerView.IsAbove(r.sortingLayerID, r.sortingOrder, top.sortingLayerID, top.sortingOrder)) top = r;
+        }
+
+        // +3 leaves room under the player, above the wall, for the hover glow and the dash trail.
+        if (top != null) View.DrawOver(top.sortingLayerID, top.sortingOrder + 3);
+    }
+
     private void EndClimb()
     {
+        View.ClearDrawOver();
         for (int i = 0; i < climbIgnored.Count; i++)
         {
             if (climbIgnored[i] != null) SetIgnoreWithPlayer(climbIgnored[i], false);

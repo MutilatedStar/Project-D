@@ -77,6 +77,7 @@ public class PulseWaveTool : PlayerTool
         public bool active;
         public bool strong;
         public Vector2 origin;
+        public float lift;      // how high the player was drawn when it was sent: the ring is drawn there, the hits stay on the ground spot
         public float age;
         public float duration;
         public float maxRadius;
@@ -116,6 +117,8 @@ public class PulseWaveTool : PlayerTool
     }
 
     private readonly Settings s;
+    private PlayerView view;
+    private PlayerView View { get { return view ?? (view = new PlayerView(owner.gameObject)); } }
     private readonly Wave[] waves = new Wave[MaxWaves];
 
     private bool charging;
@@ -220,6 +223,8 @@ public class PulseWaveTool : PlayerTool
                 strong ? s.holdKnockback : s.tapKnockback,
                 strong && s.pushObjects,
                 RobotIsAttracting());
+        w.lift = View.Height;
+        View.Report("Pulse Wave");
 
         cooldownTotal = Cooldown(strong ? s.cooldown : s.tapCooldown);
         cooldownLeft = cooldownTotal;
@@ -400,10 +405,11 @@ public class PulseWaveTool : PlayerTool
             }
 
             if (w.root == null) BuildVisual(w);
+            View.KeepOnTop(w.root);   // above every level's tiles
 
             float k = Mathf.Clamp01(w.age / w.duration);
             float size = w.radius * 2f;   // the ring and circle sprites are one unit across at scale 1
-            Vector3 position = new Vector3(w.origin.x, w.origin.y, owner.transform.position.z);
+            Vector3 position = new Vector3(w.origin.x, w.origin.y + w.lift, owner.transform.position.z);
 
             Color ringColor = s.waveColor;
             ringColor.a = (w.strong ? 0.95f : 0.8f) * (1f - k * k);
@@ -416,8 +422,6 @@ public class PulseWaveTool : PlayerTool
             w.ring.color = ringColor;
             w.glow.enabled = true;
             w.glow.color = glowColor;
-            ToolDraw.Sort(w.ring, owner.SortingLayerId, owner.SortingOrder + 3);
-            ToolDraw.Sort(w.glow, owner.SortingLayerId, owner.SortingOrder + 2);
         }
     }
 
@@ -429,12 +433,14 @@ public class PulseWaveTool : PlayerTool
         glowObject.transform.SetParent(w.root.transform, false);
         w.glow = glowObject.AddComponent<SpriteRenderer>();
         w.glow.sprite = PolarityArt.Circle;
+        w.glow.sortingOrder = 0;
         w.glow.enabled = false;
 
         GameObject ringObject = new GameObject("Ring");
         ringObject.transform.SetParent(w.root.transform, false);
         w.ring = ringObject.AddComponent<SpriteRenderer>();
         w.ring.sprite = PolarityArt.Ring;
+        w.ring.sortingOrder = 1;   // over the glow
         w.ring.enabled = false;
     }
 }

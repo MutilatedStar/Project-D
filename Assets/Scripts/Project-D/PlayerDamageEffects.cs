@@ -156,8 +156,11 @@ public class PlayerDamageEffects : MonoBehaviour
     private float sparkTimer;
     private bool dead;
     private bool dirty = true;
-    private int lastLayerId = int.MinValue;
-    private int lastOrder = int.MinValue;
+    // Where the player was last drawn while alive: the death sparks come out there.
+    private bool seen;
+    private Vector3 seenAt;
+    private int seenLayerId;
+    private int seenOrder;
     private bool warnedLayer;
 
     // Generated once and shared, so the death sparks (which outlive the player) never lose their texture.
@@ -189,6 +192,7 @@ public class PlayerDamageEffects : MonoBehaviour
 
     private void OnEnable()
     {
+        seen = false;
         // Subscribing (not only watching) means the death is caught the instant the health empties,
         // even if another script disables or destroys the player in that same frame.
         if (health != null) health.OnHealthEmpty += HandleHealthEmpty;
@@ -252,6 +256,13 @@ public class PlayerDamageEffects : MonoBehaviour
         smokePS.transform.position = pos;
         sparkPS.transform.position = pos;
         ApplySorting();
+
+        if (alive)
+        {
+            seen = true;
+            seenAt = pos;
+            GetSorting(out seenLayerId, out seenOrder);
+        }
 
         // ---- smoke: eases between stages
         bool smokeOn = stage != null && smokeEnabled;
@@ -338,14 +349,22 @@ public class PlayerDamageEffects : MonoBehaviour
 
         // Not a child of the player: it keeps playing if the player is disabled or destroyed, and cleans itself up when done.
         ParticleSystem ps = CreateSystem("Death Sparks", null, true, true);
-        ps.transform.position = AnchorPosition();
+        // Another death script may already have switched off or moved the player (which drops the jump back to the ground layer),
+        // so use the place and layer the player was last SEEN at.
+        ps.transform.position = seen ? seenAt : AnchorPosition();
 
         ApplySparkLook(ps, deathSparkSpeed, deathSparkLifetime, deathSparkSize);
 
         ParticleSystem.EmissionModule em = ps.emission;
         em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(deathSparkCount, 0, short.MaxValue)) });
 
-        ApplySortingTo(ps);
+        if (seen)
+        {
+            ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+            r.sortingLayerID = seenLayerId;
+            r.sortingOrder = seenOrder;
+        }
+        else ApplySortingTo(ps);
         ps.Play();
     }
 
@@ -466,14 +485,9 @@ public class PlayerDamageEffects : MonoBehaviour
         order = orderOffset;
     }
 
+    // Set every frame, not only on a change: TopDownJump also moves the player's child renderers between layers when the level changes.
     private void ApplySorting()
     {
-        int id, order;
-        GetSorting(out id, out order);
-        if (id == lastLayerId && order == lastOrder) return;
-
-        lastLayerId = id;
-        lastOrder = order;
         ApplySortingTo(smokePS);
         ApplySortingTo(sparkPS);
     }
@@ -516,7 +530,6 @@ public class PlayerDamageEffects : MonoBehaviour
 
         ApplySparkLook(sparkPS, sparkSpeed, sparkLifetime, sparkSize);
 
-        lastLayerId = int.MinValue;   // re-apply the sorting too
         ApplySorting();
     }
 
